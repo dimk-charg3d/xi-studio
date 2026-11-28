@@ -127,6 +127,13 @@
   background: var(--bg1);
   flex-shrink: 0;
 }
+.canvas-statusbar.tool-armed {
+  background: rgba(139, 156, 255, 0.14);
+  border-bottom-color: var(--accent);
+}
+.canvas-statusbar.tool-armed .xi-label {
+  color: var(--text);
+}
 
 .coord-readout {
   color: var(--accent);

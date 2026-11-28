@@ -360,16 +360,19 @@ export default function SlideStudio({ toast }: Props) {
   }
 
   const quickPlaceTool = (t: ToolId) => {
-    setTool(t)
     setArrowStart(null)
-    // Immediate tools that don't strictly need canvas coordinates
-    if (t === 'GB' || t === 'SRC' || t === 'NOISE') {
-      const line = buildToolSnippet(t, 140, 900)
+    // Immediate tools OR second click on already-active placement tool -> insert right away
+    if (t === 'GB' || t === 'SRC' || t === 'NOISE' || (tool === t && t !== 'cursor' && t !== 'ARROWS')) {
+      const offsetY = 200 + (bodyLines.length % 7) * 90
+      const line = buildToolSnippet(t, 180, offsetY)
       if (line) {
         appendLine(line)
-        toast(`+ ${t}`)
+        toast(`+ ${t} @ (180, ${offsetY})`)
       }
+      setTool(t)
+      return
     }
+    setTool(t)
   }
 
   const applyArchetype = (arch: ArchetypePreset) => {
@@ -559,11 +562,13 @@ export default function SlideStudio({ toast }: Props) {
 
         {/* Center 1920x1080 Canvas */}
         <div className="slide-preview-col" ref={previewColRef}>
-          <div className="canvas-statusbar">
+          <div className={`canvas-statusbar${tool !== 'cursor' ? ' tool-armed' : ''}`}>
             <span className="xi-label">
               {arrowStart
-                ? `ARROWS: старт (${arrowStart.x}, ${arrowStart.y}) → кликни конечную точку`
-                : `${activeToolDef.label.toUpperCase()} — ${activeToolDef.hint}`}
+                ? `ARROWS: старт (${arrowStart.x}, ${arrowStart.y}) → кликни конечную точку на слайде`
+                : tool !== 'cursor'
+                  ? `АКТИВЕН [${activeToolDef.label.toUpperCase()}]: кликни по слайду чтобы поставить (или нажми иконку ещё раз)`
+                  : `${activeToolDef.label.toUpperCase()} — ${activeToolDef.hint}`}
             </span>
             <span className="xi-label coord-readout">
               {coord ? `X:${coord.x}  Y:${coord.y}` : '1920 × 1080'}
