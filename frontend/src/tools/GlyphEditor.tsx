@@ -19,16 +19,32 @@ function buildPath(pts: [number, number][]): string {
   return d.join(' ')
 }
 
-function buildGlyphSnippet(pts: [number, number][]): string {
+interface GlyphPlacement {
+  x: number
+  y: number
+  h: number
+  mode: Mode
+}
+
+// Matches the engine signature exactly:
+// GLYPH(path, x, y, h, mode, col, vb, rot, sw)
+// Braces are required: SlideStudio body is evaluated as a Python f-string.
+function buildGlyphSnippet(pts: [number, number][], p: GlyphPlacement): string {
   if (pts.length < 2) return ''
   const path = buildPath(pts)
-  return `GLYPH("${path}")`
+  return (
+    `{GLYPH('${path}', ${p.x}, ${p.y}, ${p.h}, '${p.mode}', ACC, '0 0 100 100', 0, 1.3)}`
+  )
 }
 
 export default function GlyphEditor({ toast }: Props) {
   const [points, setPoints] = useState<[number, number][]>([])
   const [mode, setMode] = useState<Mode>('fill')
   const [hovered, setHovered] = useState<[number, number] | null>(null)
+  // Defaults match the backend preset: GLYPH('...', 140, 200, 320, mode='dash').
+  const [x, setX] = useState(140)
+  const [y, setY] = useState(200)
+  const [h, setH] = useState(320)
 
   // Cell size for the displayed grid (canvas is 400×400 for 100×100 logical)
   const CELL = 4 // px per logical unit
@@ -44,13 +60,14 @@ export default function GlyphEditor({ toast }: Props) {
   const reset = () => setPoints([])
 
   const copy = () => {
-    const snippet = buildGlyphSnippet(points)
+    const snippet = buildGlyphSnippet(points, { x, y, h, mode })
     if (!snippet) { toast('No points'); return }
     navigator.clipboard.writeText(snippet)
-    toast('GLYPH(...) copied')
+    toast('GLYPH(...) скопирован — вставьте в код слайда')
   }
 
   const path = buildPath(points)
+  const snippet = buildGlyphSnippet(points, { x, y, h, mode })
 
   const svgSize = GRID * CELL // 400
 
@@ -73,6 +90,16 @@ export default function GlyphEditor({ toast }: Props) {
                 {m.toUpperCase()}
               </button>
             ))}
+          </div>
+        </div>
+
+        {/* Placement: matches GLYPH(path, x, y, h, ...) */}
+        <div className="ctrl-group-g">
+          <label className="xi-label">Размещение на слайде</label>
+          <div className="btn-row-g glyph-placement">
+            <label className="xi-label">x <input type="number" className="xi-input" value={x} onChange={e => setX(+e.target.value || 0)} /></label>
+            <label className="xi-label">y <input type="number" className="xi-input" value={y} onChange={e => setY(+e.target.value || 0)} /></label>
+            <label className="xi-label">h <input type="number" className="xi-input" value={h} min={1} onChange={e => setH(+e.target.value || 1)} /></label>
           </div>
         </div>
 
@@ -115,8 +142,8 @@ export default function GlyphEditor({ toast }: Props) {
           </div>
         </div>
 
-        {/* Path */}
-        {path && <pre className="glyph-path-box">{path}</pre>}
+        {/* Snippet exactly as copied into SlideStudio */}
+        {snippet && <pre className="glyph-path-box">{snippet}</pre>}
 
         <div className="ctrl-group-g btn-row-g">
           <button className="xi-btn primary" onClick={copy} disabled={points.length < 2}>⎘ GLYPH(...)</button>

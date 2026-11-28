@@ -194,6 +194,15 @@ html, body, #root {
   z-index: 9999;
   animation: fadeInUp 0.2s ease;
 }
+.xi-toast-success {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.xi-toast-error {
+  border-color: var(--err);
+  color: var(--err);
+  background: #1A1016;
+}
 @keyframes fadeInUp {
   from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: translateY(0); }

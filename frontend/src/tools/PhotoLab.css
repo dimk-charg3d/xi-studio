@@ -82,6 +82,8 @@
   gap: 6px;
   flex-wrap: wrap;
 }
+.btn-row .xi-input { width: auto; flex: 1; min-width: 90px; font-size: 10px; }
+.url-meta { font-size: 8px; color: var(--text3); word-break: break-all; }
 
 .snippet-box {
   font-family: var(--font);

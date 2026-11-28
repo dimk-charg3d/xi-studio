@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, DragEvent, ChangeEvent } from 'react'
+import type { ToastFn } from '../components/Toast'
 import './PhotoLab.css'
 
 type Filter =
@@ -59,10 +60,11 @@ const SAMPLE_ASSETS = [
 ]
 
 interface Props {
-  toast: (msg: string) => void
+  toast: ToastFn
+  onInsertSnippet?: (code: string) => void
 }
 
-export default function PhotoLab({ toast }: Props) {
+export default function PhotoLab({ toast, onInsertSnippet }: Props) {
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [result, setResult] = useState<string | null>(null)
@@ -72,6 +74,9 @@ export default function PhotoLab({ toast }: Props) {
   const [params, setParams] = useState<FilterParams>(DEFAULT_PARAMS)
   const [bg, setBg] = useState<'dark' | 'light'>('dark')
   const [loading, setLoading] = useState(false)
+  const [sourceUrl, setSourceUrl] = useState('')
+  const [urlLoading, setUrlLoading] = useState(false)
+  const [urlMeta, setUrlMeta] = useState<string | null>(null)
   const dropRef = useRef<HTMLDivElement>(null)
 
   const loadFile = (f: File) => {
@@ -79,6 +84,7 @@ export default function PhotoLab({ toast }: Props) {
     setResult(null)
     setBatch([])
     setSnippet('')
+    setUrlMeta(null)
     setPreview(URL.createObjectURL(f))
   }
 
@@ -177,7 +183,59 @@ export default function PhotoLab({ toast }: Props) {
   const copy = () => {
     if (!snippet) return
     navigator.clipboard.writeText(snippet)
-    toast('Snippet copied')
+    toast('Snippet copied', 'success')
+  }
+
+  const insertIntoSlide = () => {
+    if (!snippet || !onInsertSnippet) return
+    onInsertSnippet(snippet)
+    toast('Сниппет отправлен в Slide Studio', 'success')
+  }
+
+  const processFromUrl = async () => {
+    const url = sourceUrl.trim()
+    if (!url) return
+    setUrlLoading(true)
+    try {
+      const urlParams = {
+        density: params.density,
+        scale: params.scale,
+        threshold: params.threshold,
+        cutoff: params.cutoff,
+        feather_soft: params.featherSoft,
+        matrix_size: params.matrixSize,
+        color: params.color,
+        accent_color: params.accentColor,
+        invert: params.invert,
+      }
+      const r = await fetch('/api/art/from-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, filter, params: urlParams }),
+      })
+      if (!r.ok) throw new Error(await r.text())
+      const data = await r.json() as {
+        path: string
+        snippet: string
+        width?: number
+        height?: number
+        source?: string
+        license?: string
+      }
+      // Backend returns "assets/gen/<file>.png"; static files are mounted at /static/.
+      const src = /^(https?:)?\/\//.test(data.path) || data.path.startsWith('/')
+        ? data.path
+        : `/static/${data.path}`
+      setResult(src)
+      setSnippet(data.snippet)
+      setBatch([])
+      setUrlMeta(`${data.width ?? '?'}×${data.height ?? '?'} · ${data.source ?? 'URL'} · ${data.license ?? '—'}`)
+      toast('Изображение загружено по URL', 'success')
+    } catch (err) {
+      toast(`URL error: ${(err as Error).message}`, 'error')
+    } finally {
+      setUrlLoading(false)
+    }
   }
 
   return (
@@ -212,6 +270,24 @@ export default function PhotoLab({ toast }: Props) {
               </button>
             ))}
           </div>
+        </div>
+
+        <div className="ctrl-group">
+          <label className="xi-label">Image URL</label>
+          <div className="btn-row">
+            <input
+              className="xi-input"
+              value={sourceUrl}
+              onChange={e => setSourceUrl(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') processFromUrl() }}
+              placeholder="https://..."
+              aria-label="URL изображения"
+            />
+            <button className="xi-btn" onClick={processFromUrl} disabled={!sourceUrl.trim() || urlLoading}>
+              {urlLoading ? '…' : '⤓ URL'}
+            </button>
+          </div>
+          {urlMeta && <span className="xi-label url-meta">{urlMeta}</span>}
         </div>
 
         <div className="ctrl-group">
@@ -310,6 +386,9 @@ export default function PhotoLab({ toast }: Props) {
         <div className="ctrl-group btn-row">
           <button className="xi-btn" onClick={download} disabled={!result}>⤓ PNG</button>
           <button className="xi-btn" onClick={copy} disabled={!snippet}>⎘ SNIPPET</button>
+          <button className="xi-btn primary" onClick={insertIntoSlide} disabled={!snippet || !onInsertSnippet}>
+            → СЛАЙД
+          </button>
         </div>
 
         {snippet && <pre className="snippet-box">{snippet}</pre>}

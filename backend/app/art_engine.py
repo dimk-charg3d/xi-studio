@@ -2,21 +2,48 @@
 art_engine.py — генератор графики в стиле XI / blueprint.
 7 фильтров: stipple, two_tone_stipple, ascii_art, grain, bayer_dither, halftone, edge_blueprint.
 """
+
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
+import json
 import math
 import os
+import re
 from typing import Any
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 STATIC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "static"))
-MONO_FONT = os.path.join(STATIC_DIR, "fonts", "JetBrainsMono[wght].ttf")
-if not os.path.isfile(MONO_FONT):
-    MONO_FONT = "/home/dmitrij/.claude/skills/xi-deck/fonts/JetBrainsMono[wght].ttf"
+GEN_DIR = os.path.join(STATIC_DIR, "assets", "gen")
+_FONT_NAME = "JetBrainsMono[wght].ttf"
+
+
+def _resolve_mono_font() -> str:
+    """COOL_PREZA_FONT (файл или каталог) → cool-preza/fonts → старые пути."""
+    candidates: list[str] = []
+    from_env = os.environ.get("COOL_PREZA_FONT")
+    if from_env:
+        from_env = os.path.expanduser(from_env)
+        candidates.append(
+            from_env
+            if from_env.endswith(".ttf")
+            else os.path.join(from_env, _FONT_NAME)
+        )
+    cool_dir = os.path.expanduser("~/.claude/skills/cool-preza/fonts")
+    candidates.append(os.path.join(cool_dir, _FONT_NAME))
+    candidates.append(os.path.join(STATIC_DIR, "fonts", _FONT_NAME))
+    candidates.append(f"/home/dmitrij/.claude/skills/xi-deck/fonts/{_FONT_NAME}")
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    return candidates[-1]
+
+
+MONO_FONT = _resolve_mono_font()
 
 FILTER_LABELS: dict[str, str] = {
     "stipple": "STIPPLE",
@@ -28,15 +55,18 @@ FILTER_LABELS: dict[str, str] = {
     "edge_blueprint": "EDGE BLUEPRINT",
 }
 
-_BAYER_4 = np.array(
-    [
-        [0, 8, 2, 10],
-        [12, 4, 14, 6],
-        [3, 11, 1, 9],
-        [15, 7, 13, 5],
-    ],
-    dtype=float,
-) / 16.0
+_BAYER_4 = (
+    np.array(
+        [
+            [0, 8, 2, 10],
+            [12, 4, 14, 6],
+            [3, 11, 1, 9],
+            [15, 7, 13, 5],
+        ],
+        dtype=float,
+    )
+    / 16.0
+)
 
 
 def _bayer_matrix(n: int) -> np.ndarray:
@@ -57,12 +87,16 @@ def _hex_to_rgb(h: str | tuple[int, int, int]) -> tuple[int, int, int]:
     return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
 
 
-def _feather(a: np.ndarray, rx: float = 0.48, ry: float = 0.48, soft: float = 0.35) -> np.ndarray:
+def _feather(
+    a: np.ndarray, rx: float = 0.48, ry: float = 0.48, soft: float = 0.35
+) -> np.ndarray:
     if soft <= 0:
         return a
     H, W = a.shape
     y, x = np.mgrid[0:H, 0:W]
-    d = np.hypot((x / max(W, 1) - 0.5) / max(rx, 0.05), (y / max(H, 1) - 0.5) / max(ry, 0.05))
+    d = np.hypot(
+        (x / max(W, 1) - 0.5) / max(rx, 0.05), (y / max(H, 1) - 0.5) / max(ry, 0.05)
+    )
     return a * np.clip((1.0 - d) / soft, 0.0, 1.0)
 
 
@@ -336,6 +370,40 @@ def _to_png_bytes(im: Image.Image) -> bytes:
     return buf.getvalue()
 
 
+def _safe_filter_name(flt: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_-]+", "-", str(flt)).strip("-")[:48] or "filter"
+
+
+def generated_asset_path(
+    img_bytes: bytes, flt: str, params: dict[str, Any] | None = None
+) -> str:
+    """Детерминированный путь assets/gen/<filter>-<sha8>.png от входа и параметров."""
+    payload = json.dumps(
+        {"filter": flt, "params": params or {}},
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    ).encode("utf-8")
+    digest = hashlib.sha256(img_bytes + payload).hexdigest()[:8]
+    return f"assets/gen/{_safe_filter_name(flt)}-{digest}.png"
+
+
+def save_generated_png(
+    png_bytes: bytes,
+    img_bytes: bytes,
+    flt: str,
+    params: dict[str, Any] | None = None,
+) -> str:
+    """Сохраняет PNG в static/ и возвращает путь относительно static/."""
+    rel_path = generated_asset_path(img_bytes, flt, params)
+    os.makedirs(GEN_DIR, exist_ok=True)
+    dst = os.path.join(GEN_DIR, os.path.basename(rel_path))
+    if not os.path.isfile(dst):
+        with open(dst, "wb") as f:
+            f.write(png_bytes)
+    return rel_path
+
+
 def process_image(img_bytes: bytes, params: dict[str, Any]) -> tuple[bytes, int, int]:
     flt = params.get("filter", "stipple")
     max_side = int(params.get("max_side", 520))
@@ -457,6 +525,7 @@ def batch_process_image(
         p["filter"] = flt
         png_bytes, w, h = process_image(img_bytes, p)
         b64 = base64.b64encode(png_bytes).decode("ascii")
+        rel_path = save_generated_png(png_bytes, img_bytes, flt, p)
         results.append(
             {
                 "filter": flt,
@@ -465,7 +534,8 @@ def batch_process_image(
                 "data_uri": "data:image/png;base64," + b64,
                 "width": w,
                 "height": h,
-                "snippet": f"{{IMG('assets/{flt}.png', 140, 200, {w}, {h}, 'opacity:.85')}}",
+                "path": rel_path,
+                "snippet": f"{{IMG('{rel_path}', 140, 200, {w}, {h}, 'opacity:.85')}}",
             }
         )
     return results

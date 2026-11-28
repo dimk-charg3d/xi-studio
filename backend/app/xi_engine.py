@@ -1,35 +1,165 @@
 """
-xi_engine.py — обёртка над скиллом xi-deck для рендера слайдов в HTML.
+xi_engine.py — загрузчик движка XI и обёртка рендера слайдов в HTML.
+
+Приоритет источника: env COOL_PREZA_ENGINE → ~/.claude/skills/cool-preza/engine.
+Если движок недоступен, используется старый ~/.claude/skills/xi-deck с warning.
+Модули грузятся через importlib.spec_from_file_location — без sys.path-хаков.
 """
+
 from __future__ import annotations
 
+import importlib.util
+import logging
 import os
 import shutil
 import sys
+import types
+from typing import Any
 
-SKILL_DIR = "/home/dmitrij/.claude/skills/xi-deck"
-if SKILL_DIR not in sys.path:
-    sys.path.insert(0, SKILL_DIR)
+ENGINE_ENV = "COOL_PREZA_ENGINE"
+DEFAULT_ENGINE = os.path.expanduser("~/.claude/skills/cool-preza/engine")
+FALLBACK_ENGINE = "/home/dmitrij/.claude/skills/xi-deck"
+SEC_NAMES = ("blue", "green", "navy", "mint", "forest")
 
-from xi import *  # noqa: F401,F403,E402
+log = logging.getLogger("xi_studio.xi_engine")
 
+
+def engine_dir() -> str:
+    """Каталог движка, выбранный через env (проверяется на импорте)."""
+    return os.environ.get(ENGINE_ENV) or DEFAULT_ENGINE
+
+
+def load_engine_module(
+    name: str, directory: str | None = None, modname: str | None = None
+):
+    """Загрузить engine/<name>.py по файлу, не меняя sys.path.
+
+    Регистрация в sys.modules нужна датаклассам layouts.py: @dataclass ищет
+    свой модуль по имени во время exec_module.
+    """
+    base = directory if directory is not None else engine_dir()
+    path = os.path.join(base, name + ".py")
+    if not os.path.isfile(path):
+        return None
+    spec = importlib.util.spec_from_file_location(modname or f"cool_preza_{name}", path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except Exception:
+        sys.modules.pop(spec.name, None)
+        raise
+    return mod
+
+
+def _load_xi():
+    primary = load_engine_module("xi")
+    if primary is not None:
+        return primary, False
+    log.warning(
+        "cool-preza engine not found at %s; falling back to xi-deck at %s",
+        engine_dir(),
+        FALLBACK_ENGINE,
+    )
+    fallback = load_engine_module(
+        "xi", directory=FALLBACK_ENGINE, modname="xi_deck_fallback"
+    )
+    if fallback is None:
+        raise ImportError(f"XI engine not found at {engine_dir()} or {FALLBACK_ENGINE}")
+    return fallback, True
+
+
+XI, USING_FALLBACK = _load_xi()
+ENGINE_MODULE = XI
+ENGINE_DIR = os.path.dirname(os.path.abspath(getattr(XI, "__file__", __file__)))
+LAYOUTS = load_engine_module("layouts")
+
+CSS = getattr(XI, "CSS", "")
+Deck = getattr(XI, "Deck")
+FG_N = getattr(XI, "FG_N", "#ECECF2")
+_ENGINE_NOISE = getattr(XI, "NOISE", None)
+
+# Все SECTION_CLASSES из cool-preza/tokens.md: точные hex-значения, включая
+# сочетания, которых нет в базовом CSS старого xi-deck.
 EXTRA_CSS = """
-.paper.sec-green,.tint.sec-green{background:#F0F5F1}
-.night.sec-blue{background:#0F1440}
+.night.sec-blue{background:#0F1440;--g1:rgba(139,156,255,.08);--g2:rgba(139,156,255,.19)}
+.paper.sec-blue,.tint.sec-blue{background:#F1F2F9;--g1:rgba(75,85,214,.08);--g2:rgba(75,85,214,.18)}
+.deep.sec-blue{background:#171B4A}
+.night.sec-green{background:#09211A;--g1:rgba(127,224,181,.07);--g2:rgba(127,224,181,.17)}
+.paper.sec-green{background:#F0F5F1;--g1:rgba(20,120,80,.08);--g2:rgba(20,120,80,.17)}
+.night.sec-navy{background:#0B1033;--g1:rgba(139,156,255,.07);--g2:rgba(139,156,255,.17)}
+.paper.sec-navy,.tint.sec-navy{background:#F1F2F9;--g1:rgba(75,85,214,.08);--g2:rgba(75,85,214,.18)}
+.deep.sec-navy{background:#171B4A}
+.night.sec-mint{background:#09211A;--g1:rgba(127,224,181,.07);--g2:rgba(127,224,181,.17)}
+.paper.sec-mint{background:#F2FAF5;--g1:rgba(30,142,90,.17);--g2:rgba(30,142,90,.42)}
+.deep.sec-mint{background:#08201A;--g1:rgba(127,224,181,.06);--g2:rgba(127,224,181,.16)}
+.night.sec-forest{background:#08201A;--g1:rgba(127,224,181,.06);--g2:rgba(127,224,181,.16)}
+.paper.sec-forest{background:#F2FAF5;--g1:rgba(30,142,90,.17);--g2:rgba(30,142,90,.42)}
+.deep.sec-forest{background:#08201A;--g1:rgba(127,224,181,.06);--g2:rgba(127,224,181,.16)}
 .night.sec-blue .ttl>span:first-child,.night.sec-blue .ttl .box{background:#ECECF2;color:#0A0A10}
 """
 
 
-def NOISE(n: int = 2400, col: str = FG_N) -> str:
+def NOISE(*args: Any, **kwargs: Any) -> str:
+    """Пыльца: совместимость старого NOISE(n, col) и нового NOISE(x,y,w,h,n,seed)."""
+    new_style = len(args) >= 4 or any(k in kwargs for k in ("x0", "y0", "w", "h"))
+    if new_style and callable(_ENGINE_NOISE):
+        return _ENGINE_NOISE(*args, **kwargs)
+
+    n = kwargs.pop("n", None)
+    col = kwargs.pop("col", None)
+    if len(args) >= 2:
+        n = args[0] if n is None else n
+        col = args[1] if col is None else col
+    elif len(args) == 1 and n is None:
+        n = args[0]
+    count = int(n if n is not None else 2400)
+    color = col or FG_N
+
     import numpy as np
 
     rng = np.random.default_rng(7)
     ops = (".14", ".22", ".35")
     rects = "".join(
-        f'<rect x="{int(rng.integers(40, 1880))}" y="{int(rng.integers(40, 1040))}" width="2" height="2" fill="{col}" opacity="{ops[i % 3]}"/>'
-        for i in range(n)
+        f'<rect x="{int(rng.integers(40, 1880))}" y="{int(rng.integers(40, 1040))}" width="2" height="2" fill="{color}" opacity="{ops[i % 3]}"/>'
+        for i in range(count)
     )
-    return SVG(rects)
+    return getattr(XI, "SVG")(rects)
+
+
+def eval_namespace() -> dict[str, Any]:
+    """Все публичные имена загруженного движка для eval DSL и exec(raw_code)."""
+    ns: dict[str, Any] = {}
+    for name, value in vars(XI).items():
+        if name.startswith("_") or isinstance(value, types.ModuleType):
+            continue
+        ns[name] = value
+    ns["Deck"] = Deck
+    ns["NOISE"] = NOISE  # dual-signature обёртка поверх движка
+    return ns
+
+
+# Реэкспорт на уровне модуля: from app.xi_engine import BRACKETS, ...
+for _name, _value in eval_namespace().items():
+    if _name != "NOISE":
+        globals()[_name] = _value
+
+
+def shoot_path() -> str:
+    """env SHOOT_MJS → cool-preza/engine/shoot.mjs → старый xi-deck/shoot.mjs."""
+    from_env = os.environ.get("SHOOT_MJS")
+    if from_env:
+        return from_env
+    primary = os.path.join(engine_dir(), "shoot.mjs")
+    if os.path.isfile(primary):
+        return primary
+    return os.path.join(FALLBACK_ENGINE, "shoot.mjs")
+
+
+def check_playwright_available() -> bool:
+    return shutil.which("node") is not None and os.path.isfile(shoot_path())
 
 
 def _deck_to_html(
@@ -52,13 +182,15 @@ def _deck_to_html(
                 + "</div>"
             )
         sec = secs[idx] if secs and idx < len(secs) else ""
-        sec_cls = f" sec-{sec}" if sec in ("blue", "green") else ""
-        fan_html = FAN(fg_of(theme)) if fan else ""
-        sections.append(f'<section class="s {theme}{sec_cls}">{rulers()}{fan_html}{body}{t}</section>')
+        sec_cls = f" sec-{sec}" if sec in SEC_NAMES else ""
+        fan_html = getattr(XI, "FAN")(getattr(XI, "fg_of")(theme)) if fan else ""
+        sections.append(
+            f'<section class="s {theme}{sec_cls}">{getattr(XI, "rulers")()}{fan_html}{body}{t}</section>'
+        )
 
     return (
         f'<!doctype html><html lang="ru"><head><meta charset="utf-8">'
-        f'<title>{d.title}</title><style>{css}</style></head><body>\n'
+        f"<title>{d.title}</title><style>{css}</style></head><body>\n"
         + "\n".join(sections)
         + "\n</body></html>"
     )
@@ -68,36 +200,40 @@ def eval_body(raw: str) -> str:
     raw = (raw or "").strip()
     if not raw:
         return ""
-    env = {
-        "P": P, "T": T, "C": C, "A": A, "N": N, "GB": GB, "SRC": SRC,
-        "IMG": IMG, "HLINE": HLINE, "SVG": SVG, "ARROWS": ARROWS,
-        "GLYPH": GLYPH, "LETTER": LETTER, "VDIM": VDIM, "RINGS": RINGS,
-        "BARS": BARS, "LINE_CHART": LINE_CHART, "TIMELINE": TIMELINE,
-        "TABLE": TABLE, "NOISE": NOISE,
-        "ACC": ACC, "ACC_D": ACC_D, "INK": INK, "PAPER": PAPER,
-        "NIGHT": NIGHT, "DEEP": DEEP, "FG_N": FG_N, "GRAY": GRAY,
-    }
+    env = eval_namespace()
     try:
-        return eval("f'''" + raw.replace("'''", "\\'\\'\\'") + "'''", {"__builtins__": {}}, env)
+        return eval(
+            "f'''" + raw.replace("'''", "\\'\\'\\'") + "'''", {"__builtins__": {}}, env
+        )
     except Exception:
         # Fallback: evaluate line-by-line so one broken expression does not break the whole slide
         out_lines = []
         for line in raw.splitlines():
             try:
-                out_lines.append(eval("f'''" + line.replace("'''", "\\'\\'\\'") + "'''", {"__builtins__": {}}, env))
+                out_lines.append(
+                    eval(
+                        "f'''" + line.replace("'''", "\\'\\'\\'") + "'''",
+                        {"__builtins__": {}},
+                        env,
+                    )
+                )
             except Exception as exc:
-                out_lines.append(f'<div class="a" style="left:60px;top:60px;color:#ff6b6b;font-size:18px">DSL ERR: {exc}</div>')
+                out_lines.append(
+                    f'<div class="a" style="left:60px;top:60px;color:#ff6b6b;font-size:18px">DSL ERR: {exc}</div>'
+                )
         return "\n".join(out_lines)
 
 
-def render_slides_html(title: str, slides: list[dict], font_base: str = "/static/fonts") -> str:
+def render_slides_html(
+    title: str, slides: list[dict], font_base: str = "/static/fonts"
+) -> str:
     d = Deck(title)
     secs: list[str] = []
     for sl in slides:
         theme = sl.get("theme", "night")
-        if theme in ("sec-blue", "sec-green"):
-            sec = "blue" if theme == "sec-blue" else "green"
-            theme = "night" if sec == "blue" else "paper"
+        if theme.startswith("sec-") and theme[4:] in SEC_NAMES:
+            sec = theme[4:]
+            theme = "night" if sec in ("blue", "navy", "forest", "mint") else "paper"
         else:
             sec = sl.get("sec", "")
         topic = sl.get("topic", "")
@@ -113,22 +249,10 @@ def render_slides_html(title: str, slides: list[dict], font_base: str = "/static
 
 
 def render_raw_code(raw_code: str, font_base: str = "/static/fonts") -> str:
-    ns: dict = {
-        "Deck": Deck,
-        "P": P, "T": T, "C": C, "A": A, "N": N, "GB": GB, "SRC": SRC,
-        "IMG": IMG, "HLINE": HLINE, "SVG": SVG, "ARROWS": ARROWS,
-        "GLYPH": GLYPH, "LETTER": LETTER, "VDIM": VDIM, "RINGS": RINGS,
-        "BARS": BARS, "LINE_CHART": LINE_CHART, "TIMELINE": TIMELINE,
-        "TABLE": TABLE, "NOISE": NOISE,
-        "ACC": ACC, "ACC_D": ACC_D, "INK": INK, "PAPER": PAPER,
-        "NIGHT": NIGHT, "DEEP": DEEP, "FG_N": FG_N, "GRAY": GRAY,
-    }
-    exec(compile(raw_code, "<raw_code>", "exec"), {"__builtins__": {}}, ns)
+    ns: dict[str, Any] = {"__builtins__": {}}
+    ns.update(eval_namespace())
+    exec(compile(raw_code, "<raw_code>", "exec"), ns)
     deck = next((v for v in ns.values() if isinstance(v, Deck)), None)
     if deck is None:
         raise ValueError("No Deck instance created in raw_code")
     return _deck_to_html(deck, font_base=font_base)
-
-
-def check_playwright_available() -> bool:
-    return shutil.which("node") is not None and os.path.isfile(os.path.join(SKILL_DIR, "shoot.mjs"))
