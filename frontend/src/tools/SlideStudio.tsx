@@ -103,8 +103,8 @@ function parseLayerLabel(line: string): { tag: string; summary: string } {
 }
 
 export default function SlideStudio({ toast }: Props) {
-  const [slides, setSlides] = useState<Slide[]>([newSlide()])
-  const [activeId, setActiveId] = useState(1)
+  const [slides, setSlides] = useState<Slide[]>(() => [newSlide()])
+  const [activeId, setActiveId] = useState<number>(() => slides[0].id)
   const [archetypes, setArchetypes] = useState<ArchetypePreset[]>([])
   const [html, setHtml] = useState<string>('')
   const [coord, setCoord] = useState<{ x: number; y: number } | null>(null)
@@ -127,6 +127,12 @@ export default function SlideStudio({ toast }: Props) {
   const [stageScale, setStageScale] = useState(0.5)
 
   const active = slides.find(s => s.id === activeId) ?? slides[0]
+
+  useEffect(() => {
+    if (active && active.id !== activeId) {
+      setActiveId(active.id)
+    }
+  }, [active, activeId])
   const activeToolDef = TOOLS.find(t => t.id === tool) ?? TOOLS[0]
 
   useEffect(() => {
@@ -174,8 +180,9 @@ export default function SlideStudio({ toast }: Props) {
   }, [])
 
   const updateSlide = useCallback((patch: Partial<Slide>) => {
-    setSlides(prev => prev.map(s => s.id === activeId ? { ...s, ...patch } : s))
-  }, [activeId])
+    const targetId = active?.id ?? activeId
+    setSlides(prev => prev.map(s => s.id === targetId ? { ...s, ...patch } : s))
+  }, [active?.id, activeId])
 
   const addSlide = () => {
     const s = newSlide()
