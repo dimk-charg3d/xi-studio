@@ -201,6 +201,8 @@ class Worker:
         self.log = log
         self.out = args.out.resolve()
         self.static_out = args.static_dir.resolve()
+        # Base catalog owns the canonical adjacent_ok; concept modules may not export it.
+        self.base_layouts = load_module("cp_layouts", args.engine / "layouts.py")
         concept = getattr(args, "concept", None)
         if concept:
             # Concept modules import layouts by bare name; make the engine
@@ -211,14 +213,14 @@ class Worker:
             self.layouts = load_module("cp_concept", Path(concept))
             self.log(f"concept family: {concept}")
         else:
-            self.layouts = load_module("cp_layouts", args.engine / "layouts.py")
+            self.layouts = self.base_layouts
         self.xi = load_module("cp_xi", args.engine / "xi.py")
         self.env: dict[str, Any] = {
             name: getattr(self.xi, name)
             for name in dir(self.xi)
             if not name.startswith("__")
         }
-        self.env["NOISE"] = self._noise
+        # Use the engine's canonical 6-arg NOISE(x0,y0,w,h,n,seed); concepts call it.
 
     def _noise(self, n: int = 2400, col: str | None = None) -> str:
         import numpy as np
@@ -391,7 +393,7 @@ class Worker:
         bad_adj = sum(
             1
             for x, y in zip(plan, plan[1:])
-            if not self.layouts.adjacent_ok(
+            if not self.base_layouts.adjacent_ok(
                 self._archetype(x["key"]), self._archetype(y["key"])
             )
         )
