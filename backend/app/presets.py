@@ -1,5 +1,6 @@
 """
 presets.py — примитивы XI DSL и архетипы слайдов в стиле LineOps / XI.
+Все вызовы строго соответствуют сигнатурам /home/dmitrij/.claude/skills/xi-deck/xi.py.
 """
 
 SNIPPETS = [
@@ -7,13 +8,14 @@ SNIPPETS = [
     {"id": "P_dark", "label": "Плашка (чёрная)", "kind": "primitive", "code": "{P('метка', 'pk', 32, 140, 260)}"},
     {"id": "P_outline", "label": "Плашка (обводка)", "kind": "primitive", "code": "{P('деталь', 'po', 28, 140, 320)}"},
     {"id": "T_head", "label": "Заголовок 84px", "kind": "primitive", "code": "{T(140, 200, 'Заголовок', 84, cls='w')}"},
+    {"id": "C_center", "label": "Строка по центру", "kind": "primitive", "code": "{C(500, 'Центральный тезис', 52)}"},
     {"id": "ARROWS", "label": "Шина + Номер", "kind": "primitive", "code": "{ARROWS(['M300 300 H600 V500'], FG_N)}\n{N(577, 380, 1)}"},
     {"id": "VDIM", "label": "Размерная линия", "kind": "primitive", "code": "{VDIM(1200, 200, 600, '×10', INK, lx=1225, ly=380)}"},
-    {"id": "RINGS", "label": "Кольца-доли", "kind": "primitive", "code": "{RINGS(460, 520, [('критично', 72, ACC), ('норма', 28, GRAY)])}"},
+    {"id": "RINGS", "label": "Кольца-орбиты", "kind": "primitive", "code": "{RINGS()}"},
     {"id": "BARS", "label": "Спектр / Бары", "kind": "primitive", "code": "{BARS([('A', [25]), ('B', [65]), ('C', [92])], y=320, h=420, theme='tint', hi=2)}"},
     {"id": "LINE_CHART", "label": "Линейный график", "kind": "primitive", "code": "{LINE_CHART([([10, 28, 62, 120], 'main'), ([8, 12, 16, 22], 'ref')], ['Q1', 'Q2', 'Q3', 'Q4'], x=140, y=220, w=1020, h=460, vmax=140, theme='paper')}"},
-    {"id": "TIMELINE", "label": "Таймлайн вех", "kind": "primitive", "code": "{TIMELINE([('M1', 'MVP'), ('M2', 'Пилот'), ('M3', 'Серия')], y=460, theme='night')}"},
-    {"id": "TABLE", "label": "Таблица 3×3", "kind": "primitive", "code": "{TABLE(['Метрика', 'Было', 'Стало'], [['Скорость', '12 ч', '1.4 ч'], ['Точность', '78%', '96%']], x=140, y=240, w=1400, theme='paper')}"},
+    {"id": "TIMELINE", "label": "Таймлайн вех", "kind": "primitive", "code": "{TIMELINE(['Поиск', 'Патч', 'Тест'], [[(4, True)], [(12, True)], [(22, False)]], 1, y0=300, theme='night', tag='фокус')}"},
+    {"id": "TABLE", "label": "Таблица 3×3", "kind": "primitive", "code": "{TABLE(['Мы', 'База', 'Цель'], [('Скорость', ['да', 'нет', 'да']), ('Точность', ['да', 'нет', '96%'])], y0=260, theme='paper')}"},
     {"id": "GB", "label": "Вывод снизу (GB)", "kind": "primitive", "code": "{GB('Главный вывод слайда одной строкой.')}"},
     {"id": "SRC", "label": "Источник (SRC)", "kind": "primitive", "code": "{SRC('Источник: данные проекта, 2026', 965)}"},
     {"id": "NOISE", "label": "Пыльца (NOISE)", "kind": "primitive", "code": "{NOISE(2200)}"},
@@ -29,7 +31,7 @@ _COVER_BODY = """{NOISE(1800)}
 {P('результат', 'pa', 28, 840, 765)}
 {SRC('Источник данных, 2026', 965)}"""
 
-_RINGS_BODY = """{RINGS(460, 520, [('доля 1', 68, ACC), ('доля 2', 32, FG_N)])}
+_RINGS_BODY = """{RINGS()}
 {T(960, 260, A('68%'), 96, cls='w')}
 {T(960, 380, 'ключевая причина потерь в контуре', 34)}
 {GB('Системный разрыв устраняется без замены базовой инфраструктуры.')}"""
@@ -51,10 +53,10 @@ _ECON_BODY = """{LINE_CHART([([10, 28, 62, 120], 'main'), ([8, 12, 16, 22], 'ref
 {T(1260, 400, '×5,4', 72, cls='w')}{T(1260, 490, 'рост к базе', 26, cls='mut')}
 {SRC('Расчёт по данным проекта, 2026', 965)}"""
 
-_TIMELINE_BODY = """{TIMELINE([('Q1', 'Прототип'), ('Q2', 'Полевой пилот'), ('Q3', 'Сертификация'), ('Q4', 'Масштаб')], y=460, theme='deep')}
+_TIMELINE_BODY = """{TIMELINE(['Поиск', 'Патч', 'Тест'], [[(4, True), (9, True)], [(14, True)], [(22, False)]], 1, y0=320, theme='deep', tag='пик')}
 {GB('Выход на промышленную эксплуатацию за 4 квартала.')}"""
 
-_MATRIX_BODY = """{TABLE(['Уровень', 'Метрика', 'Эффект'], [['Поле', 'Время обхода', '−64%'], ['Диспетчер', 'Реакция', '×3.2'], ['Аналитика', 'Точность', '96.4%']], x=140, y=240, w=1560, theme='paper')}
+_MATRIX_BODY = """{TABLE(['Мы', 'База', 'Стандарт'], [('Поле', ['да', 'нет', '−64%']), ('Диспетчер', ['да', 'нет', '×3.2']), ('Аналитика', ['да', '96.4%', '78%'])], y0=260, theme='paper')}
 {SRC('Внутренние замеры, 2026', 965)}"""
 
 _FINAL_BODY = """{NOISE(1800)}
@@ -64,7 +66,7 @@ _FINAL_BODY = """{NOISE(1800)}
 
 ARCHETYPES = [
     {"id": "cover_diag", "label": "Обложка · Каскад вех", "title": "Обложка · Каскад вех", "theme": "night", "topic": "", "sub": "", "sec": "", "fan": False, "body": _COVER_BODY, "code": _COVER_BODY},
-    {"id": "rings_split", "label": "Кольца-доли + Вывод", "title": "Кольца-доли + Вывод", "theme": "night", "topic": "масштаб", "sub": "структура", "sec": "", "fan": False, "body": _RINGS_BODY, "code": _RINGS_BODY},
+    {"id": "rings_split", "label": "Кольца-орбиты + Вывод", "title": "Кольца-орбиты + Вывод", "theme": "night", "topic": "масштаб", "sub": "структура", "sec": "", "fan": False, "body": _RINGS_BODY, "code": _RINGS_BODY},
     {"id": "spectrum_bars", "label": "Спектрограф / Бары", "title": "Спектрограф / Бары", "theme": "tint", "topic": "метрики", "sub": "спектр", "sec": "", "fan": False, "body": _BARS_BODY, "code": _BARS_BODY},
     {"id": "bus_arch", "label": "Архитектура · Шина", "title": "Архитектура · Шина", "theme": "deep", "topic": "архитектура", "sub": "поток", "sec": "", "fan": True, "body": _BUS_BODY, "code": _BUS_BODY},
     {"id": "econ_green", "label": "Экономика (sec-green)", "title": "Экономика (sec-green)", "theme": "paper", "topic": "экономика", "sub": "эффект", "sec": "green", "fan": True, "body": _ECON_BODY, "code": _ECON_BODY},

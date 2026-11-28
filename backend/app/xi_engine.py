@@ -80,7 +80,14 @@ def eval_body(raw: str) -> str:
     try:
         return eval("f'''" + raw.replace("'''", "\\'\\'\\'") + "'''", {"__builtins__": {}}, env)
     except Exception:
-        return raw
+        # Fallback: evaluate line-by-line so one broken expression does not break the whole slide
+        out_lines = []
+        for line in raw.splitlines():
+            try:
+                out_lines.append(eval("f'''" + line.replace("'''", "\\'\\'\\'") + "'''", {"__builtins__": {}}, env))
+            except Exception as exc:
+                out_lines.append(f'<div class="a" style="left:60px;top:60px;color:#ff6b6b;font-size:18px">DSL ERR: {exc}</div>')
+        return "\n".join(out_lines)
 
 
 def render_slides_html(title: str, slides: list[dict], font_base: str = "/static/fonts") -> str:
@@ -96,6 +103,8 @@ def render_slides_html(title: str, slides: list[dict], font_base: str = "/static
         topic = sl.get("topic", "")
         sub = sl.get("sub")
         body = eval_body(sl.get("body", ""))
+        if font_base.startswith("/static"):
+            body = body.replace('src="assets/', 'src="/static/assets/')
         fan = bool(sl.get("fan", False))
         no = sl.get("no")
         d.slide(theme, topic, sub, body, fan=fan, no=no)

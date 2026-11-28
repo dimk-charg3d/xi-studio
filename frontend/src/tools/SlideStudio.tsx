@@ -276,13 +276,14 @@ export default function SlideStudio({ toast }: Props) {
 
   const buildToolSnippet = (t: ToolId, x: number, y: number): string | null => {
     const safeText = optText.replace(/'/g, "\\'") || 'элемент'
+    const baseTheme = active.theme.startsWith('sec-') ? 'paper' : active.theme
     switch (t) {
       case 'P':
         return `{P('${safeText}', '${optStyle}', ${optSize}, ${x}, ${y})}`
       case 'T':
         return `{T(${x}, ${y}, '${safeText}', ${optSize}, cls='w')}`
       case 'C':
-        return `{C('${safeText}', 'Описание блока', ${x}, ${y}, 360)}`
+        return `{C(${y}, '${safeText}', ${optSize})}`
       case 'N': {
         const n = optNum
         setOptNum(v => v + 1)
@@ -302,21 +303,21 @@ export default function SlideStudio({ toast }: Props) {
       case 'VDIM':
         return `{VDIM(${x}, ${y}, ${Math.min(1000, y + 360)}, '×10', ACC, lx=${x + 25}, ly=${y + 160})}`
       case 'HLINE':
-        return `{HLINE(140, ${y}, 1640, FG_N)}`
+        return `{HLINE(140, ${y}, 1640, 0.25)}`
       case 'RINGS':
-        return `{RINGS(${x}, ${y}, [('доля 1', 68, ACC), ('доля 2', 32, FG_N)])}`
+        return `{RINGS()}`
       case 'BARS':
-        return `{BARS([('A', [25]), ('B', [65]), ('C', [92])], y=${y}, h=380, theme='${active.theme.startsWith('sec-') ? 'paper' : active.theme}', hi=2)}`
+        return `{BARS([('A', [25]), ('B', [65]), ('C', [92])], y=${y}, h=380, theme='${baseTheme}', hi=2)}`
       case 'LINE_CHART':
-        return `{LINE_CHART([([10, 28, 62, 120], 'main'), ([8, 12, 16, 22], 'ref')], ['Q1', 'Q2', 'Q3', 'Q4'], x=${x}, y=${y}, w=900, h=420, vmax=140, theme='${active.theme.startsWith('sec-') ? 'paper' : active.theme}')}`
+        return `{LINE_CHART([([10, 28, 62, 120], 'main'), ([8, 12, 16, 22], 'ref')], ['Q1', 'Q2', 'Q3', 'Q4'], x=${x}, y=${y}, w=900, h=420, vmax=140, theme='${baseTheme}')}`
       case 'TIMELINE':
-        return `{TIMELINE([('M1', 'MVP'), ('M2', 'Пилот'), ('M3', 'Серия')], y=${y}, theme='${active.theme.startsWith('sec-') ? 'paper' : active.theme}')}`
+        return `{TIMELINE(['Поиск', 'Патч', 'Тест'], [[(4, True)], [(12, True)], [(22, False)]], 1, y0=${y}, theme='${baseTheme}', tag='фокус')}`
       case 'TABLE':
-        return `{TABLE(['Метрика', 'Было', 'Стало'], [['Скорость', '12 ч', '1.4 ч'], ['Точность', '78%', '96%']], x=${x}, y=${y}, w=1200, theme='${active.theme.startsWith('sec-') ? 'paper' : active.theme}')}`
+        return `{TABLE(['Мы', 'База', 'Цель'], [('Скорость', ['да', 'нет', 'да']), ('Точность', ['да', 'нет', '96%'])], y0=${y}, theme='${baseTheme}')}`
       case 'IMG':
         return `{IMG('${optImgPath}', ${x}, ${y}, 420, 420, 'opacity:.9')}`
       case 'GLYPH':
-        return `{GLYPH('M 10 80 L 50 15 L 90 80 Z', ${x}, ${y}, 96, ACC)}`
+        return `{GLYPH('M 10 80 L 50 15 L 90 80 Z', ${x}, ${y}, 96, 'fill', ACC)}`
       case 'GB':
         return `{GB('${safeText}')}`
       case 'SRC':
@@ -505,6 +506,18 @@ export default function SlideStudio({ toast }: Props) {
               onChange={e => setOptImgPath(e.target.value)}
               placeholder="assets/..."
             />
+          )}
+          {tool !== 'cursor' && tool !== 'ARROWS' && (
+            <button
+              className="xi-btn"
+              onClick={() => {
+                const line = buildToolSnippet(tool, 200, 300)
+                if (line) { appendLine(line); toast(`+ ${tool}`) }
+              }}
+              title="Вставить элемент сразу без клика по холсту"
+            >
+              + ВСТАВИТЬ
+            </button>
           )}
         </div>
 
