@@ -10,5 +10,6 @@ venv/
 backend/static/assets/_sources/
 backend/static/assets/gen/
 backend/static/variants/
+.variant-shards-10k/
 backend/data/
 frontend/node_modules/

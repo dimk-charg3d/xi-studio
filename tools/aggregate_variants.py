@@ -151,9 +151,13 @@ def main() -> int:
     )
     args = p.parse_args()
 
-    patterns = list(args.glob) or list(DEFAULT_GLOBS)
+    # An explicit --root or --glob is authoritative: never mix in the legacy
+    # /tmp patterns, which otherwise re-import stale shards and duplicate ids.
+    patterns = list(args.glob) if args.glob else []
     if args.root:
         patterns.append(str(args.root / "**" / "shard_*.json"))
+    if not patterns:
+        patterns = list(DEFAULT_GLOBS)
     t0 = time.perf_counter()
     entries, notes = collect(patterns)
     for note in notes:
