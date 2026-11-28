@@ -203,6 +203,11 @@ class Worker:
         self.static_out = args.static_dir.resolve()
         concept = getattr(args, "concept", None)
         if concept:
+            # Concept modules import layouts by bare name; make the engine
+            # directory resolvable before loading them from an explicit path.
+            engine_path = str(Path(args.engine).resolve())
+            if engine_path not in sys.path:
+                sys.path.insert(0, engine_path)
             self.layouts = load_module("cp_concept", Path(concept))
             self.log(f"concept family: {concept}")
         else:
@@ -227,6 +232,35 @@ class Worker:
             for i in range(n)
         )
         return self.xi.SVG(rects)
+
+    def _archetype(self, key: str) -> Any:
+        """Concept families expose get()/ARCHETYPES inconsistently; be tolerant."""
+        getter = getattr(self.layouts, "get", None)
+        if callable(getter):
+            try:
+                item = getter(key)
+                if item is not None:
+                    return item
+            except Exception:
+                pass
+        for attr in ("ARCHETYPES", "CATALOG"):
+            items = getattr(self.layouts, attr, None)
+            if isinstance(items, (list, tuple)):
+                for item in items:
+                    ik = (
+                        item.get("key")
+                        if isinstance(item, dict)
+                        else getattr(item, "key", "")
+                    )
+                    if str(ik) == key:
+                        return item
+        return {"key": key, "name": key, "signature": {}}
+
+    def _archetype_name(self, key: str) -> str:
+        item = self._archetype(key)
+        if isinstance(item, dict):
+            return str(item.get("name", key))
+        return str(getattr(item, "name", key))
 
     def eval_body(self, raw: str) -> str:
         """xi_engine-style f-string DSL evaluation with limited primitives."""
@@ -338,7 +372,7 @@ class Worker:
                 "archetype": key,
                 "thumb": f"/static/variants/thumb_{vid}.png",
                 "title": title,
-                "topic": str(self.layouts.get(key).name),
+                "topic": self._archetype_name(key),
                 "sub": f"{FILTER_LABELS.get(flt, flt)} · {src}",
                 "body": raw,
                 "sec": sec,
@@ -358,7 +392,7 @@ class Worker:
             1
             for x, y in zip(plan, plan[1:])
             if not self.layouts.adjacent_ok(
-                self.layouts.get(x["key"]), self.layouts.get(y["key"])
+                self._archetype(x["key"]), self._archetype(y["key"])
             )
         )
         if bad_adj:
