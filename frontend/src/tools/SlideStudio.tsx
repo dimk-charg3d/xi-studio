@@ -588,13 +588,16 @@ export default function SlideStudio({ toast }: Props) {
               onClick={onClickCanvas}
             >
               {html ? (
-                <iframe
-                  className="slide-iframe"
-                  srcDoc={html}
-                  title="slide-preview"
-                  sandbox="allow-scripts"
-                  style={{ transform: `scale(${stageScale})` }}
-                />
+                <>
+                  <iframe
+                    className="slide-iframe"
+                    srcDoc={html}
+                    title="slide-preview"
+                    sandbox="allow-scripts"
+                    style={{ transform: `scale(${stageScale})` }}
+                  />
+                  <div className="canvas-click-shield" />
+                </>
               ) : (
                 <div className="preview-placeholder xi-label">
                   Нажмите ▶ PREVIEW или выберите инструмент слева и кликните по холсту
