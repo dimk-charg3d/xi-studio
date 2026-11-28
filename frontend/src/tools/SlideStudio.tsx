@@ -207,19 +207,22 @@ export default function SlideStudio({ toast }: Props) {
     if (!active) return
     setLoadingPreview(true)
     try {
+      const idx = slides.findIndex(s => s.id === active.id)
+      const slideNo = active.topic ? String((idx >= 0 ? idx : 0) + 1).padStart(2, '0') : undefined
       const r = await fetch('/api/render/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: 'XI Deck',
-          slides: slides.map(s => ({
-            theme: s.theme,
-            topic: s.topic,
-            sub: s.sub,
-            body: s.body,
-            sec: s.sec,
-            fan: s.fan,
-          })),
+          slides: [{
+            theme: active.theme,
+            topic: active.topic,
+            sub: active.sub,
+            body: active.body,
+            sec: active.sec,
+            fan: active.fan,
+            no: slideNo,
+          }],
         }),
       })
       if (!r.ok) throw new Error(await r.text())
