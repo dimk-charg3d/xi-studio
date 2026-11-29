@@ -101,7 +101,7 @@ function bodyOf(s: Slide): string {
 }
 
 type Pt = { x: number; y: number }
-type AssetItem = { name: string; path: string; url: string }
+type AssetItem = { name: string; path: string; url: string; group?: string }
 
 function parsePath(s: string): Pt[] {
   const pts: Pt[] = []
@@ -191,6 +191,7 @@ export default function App() {
   const [serverId, setServerId] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
   const [assets, setAssets] = useState<AssetItem[]>([])
+  const [assetGroup, setAssetGroup] = useState<'all' | 'xi' | 'studio' | 'gen'>('xi')
   const [artFilter, setArtFilter] = useState('two_tone_stipple')
   const [artBusy, setArtBusy] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -717,8 +718,16 @@ export default function App() {
                       }} />
                     </label>
                   </div>
+                  <div className="chips" style={{ marginTop: 6 }}>
+                    {(['xi', 'studio', 'gen', 'all'] as const).map(g => (
+                      <button key={g} className={`chip${assetGroup === g ? ' active' : ''}`}
+                        onClick={() => setAssetGroup(g)}>
+                        {g === 'xi' ? 'XI-DECK' : g === 'studio' ? 'STUDIO' : g === 'gen' ? 'GEN' : 'ВСЕ'}
+                      </button>
+                    ))}
+                  </div>
                   <div className="asset-grid">
-                    {assets.map(a => (
+                    {assets.filter(a => assetGroup === 'all' || (a.group || 'studio') === assetGroup).map(a => (
                       <button key={a.path} className={`asset-item${selected.text === a.path ? ' active' : ''}`}
                         title={a.path}
                         onClick={() => patchEl(selected.id, { text: a.path })}>

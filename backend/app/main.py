@@ -226,15 +226,21 @@ def list_assets():
     exts = (".png", ".jpg", ".jpeg", ".webp", ".svg")
     items: list[dict[str, str]] = []
     if os.path.isdir(assets_root):
+        xi_dir = os.path.join(assets_root, "xi")
+        if os.path.isdir(xi_dir):
+            for fn in sorted(os.listdir(xi_dir)):
+                full = os.path.join(xi_dir, fn)
+                if os.path.isfile(full) and fn.lower().endswith(exts):
+                    items.append({"name": fn, "path": f"assets/xi/{fn}", "url": f"/static/assets/xi/{fn}", "group": "xi"})
         for fn in sorted(os.listdir(assets_root)):
             full = os.path.join(assets_root, fn)
             if os.path.isfile(full) and fn.lower().endswith(exts):
-                items.append({"name": fn, "path": f"assets/{fn}", "url": f"/static/assets/{fn}"})
+                items.append({"name": fn, "path": f"assets/{fn}", "url": f"/static/assets/{fn}", "group": "studio"})
         if os.path.isdir(GEN_DIR):
             for fn in sorted(os.listdir(GEN_DIR), reverse=True)[:30]:
                 full = os.path.join(GEN_DIR, fn)
                 if os.path.isfile(full) and fn.lower().endswith(exts):
-                    items.append({"name": fn, "path": f"assets/gen/{fn}", "url": f"/static/assets/gen/{fn}"})
+                    items.append({"name": fn, "path": f"assets/gen/{fn}", "url": f"/static/assets/gen/{fn}", "group": "gen"})
     return {"items": items}
 
 
