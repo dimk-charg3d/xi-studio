@@ -1,110 +1,405 @@
-import { useState, useCallback } from 'react'
-import PhotoLab from './tools/PhotoLab'
-import SlideStudio from './tools/SlideStudio'
-import GlyphEditor from './tools/GlyphEditor'
-import Toast, { type ToastFn, type ToastType } from './components/Toast'
-import { isUiMode, UI_MODE_KEY } from './tools/slideStudio/constants'
-import type { UiMode } from './tools/slideStudio/types'
-import './App.css'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
-type Tool = 'photo' | 'slide' | 'glyph'
+type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'N'
+type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number }
+type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg' }
+type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; elements: El[]; bg: Bg }
+type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
 
-export interface ToastMessage {
-  id: number
-  text: string
-  type: ToastType
+const q = (s: string) => JSON.stringify(s)
+const uid = () => Math.random().toString(36).slice(2, 9)
+
+const DEFAULT_SETTINGS: Record<string, string> = {
+  accent: '#8B9CFF', accent_d: '#4B55D6', ink: '#0A0A10', paper: '#F4F5F1',
+  night: '#07080D', deep: '#15183D', fg_n: '#ECECF2',
+}
+const bg0 = (): Bg => ({ enabled: false, kind: 'none', intensity: 0.5, opacity: 1, seed: 7, color: 'accent' })
+
+function newEl(type: El['type'], x: number, y: number): El {
+  const base: El = { id: uid(), type, text: '', x, y, size: 32, style: 'pa', w: 420, h: 260 }
+  if (type === 'P') return { ...base, text: 'ключевое', size: 32 }
+  if (type === 'T') return { ...base, text: 'Главный тезис', size: 56 }
+  if (type === 'IMG') return { ...base, text: 'assets/earth.png', w: 480, h: 300 }
+  if (type === 'ARROWS') return { ...base, text: 'M 200 500 H 800', w: 700, h: 2 }
+  return { ...base, text: '1', size: 24, w: 46, h: 46 }
 }
 
-export interface PendingSnippet {
-  id: number
-  code: string
+function newSlide(n: number): Slide {
+  return {
+    id: uid(), title: `Слайд ${n}`, sub: 'подзаголовок', theme: n % 2 ? 'night' : 'paper',
+    sec: '', fan: false, bg: bg0(),
+    elements: [newEl('P', 140, 200), newEl('T', 140, 320)],
+  }
 }
 
-let _snippetId = 1
+function defaultDeck(): Deck {
+  return { title: 'Новая колода', settings: { ...DEFAULT_SETTINGS }, slides: [newSlide(1)] }
+}
+
+function loadDeck(): Deck {
+  try {
+    const raw = localStorage.getItem('xi-studio-v2')
+    if (raw) {
+      const d = JSON.parse(raw) as Deck
+      if (d?.slides?.length) {
+        d.settings = { ...DEFAULT_SETTINGS, ...(d.settings || {}) }
+        d.slides = d.slides.map(s => ({ ...s, bg: { ...bg0(), ...(s.bg || {}) }, elements: s.elements || [] }))
+        return d
+      }
+    }
+  } catch { /* ignore */ }
+  return defaultDeck()
+}
+
+function elToDsl(e: El): string {
+  if (e.type === 'P') return `{P(${q(e.text)}, '${e.style}', ${e.size}, ${e.x}, ${e.y})}`
+  if (e.type === 'T') return `{T(${e.x}, ${e.y}, ${q(e.text)}, ${e.size}, cls="w")}`
+  if (e.type === 'IMG') return `{IMG(${q(e.text)}, ${e.x}, ${e.y}, w=${e.w}, h=${e.h})}`
+  if (e.type === 'ARROWS') return `{ARROWS([${q(e.text)}], col=ACC)}`
+  return `{N(${e.x}, ${e.y}, ${q(e.text)})}`
+}
+
+function bodyOf(s: Slide): string {
+  return s.elements.map(elToDsl).join('\n')
+}
+
+function elBox(e: El) {
+  if (e.type === 'IMG') return { w: e.w, h: e.h }
+  if (e.type === 'N') return { w: 46, h: 46 }
+  if (e.type === 'ARROWS') return { w: Math.max(80, e.w), h: 4 }
+  return { w: Math.max(90, e.text.length * e.size * 0.62), h: Math.max(28, e.size * 1.35) }
+}
+
+const TEXTURES: [string, string][] = [
+  ['none', 'НЕТ'], ['noise', 'ШУМ'], ['halftone', 'ПОЛУТОН'],
+  ['waves', 'ВОЛНЫ'], ['orbit', 'ОРБИТЫ'], ['wash', 'ЗАЛИВКА'],
+]
+const PARTICLES: [string, string][] = [
+  ['particles', 'ЧАСТИЦЫ'], ['stars', 'ЗВЁЗДЫ'], ['twinkle', 'МЕРЦАНИЕ'],
+]
+const isParticle = (k: string) => PARTICLES.some(([v]) => v === k)
+
+const TOOLS: [Tool, string, string][] = [
+  ['select', '⌖', 'ВЫБРАТЬ'], ['P', '▬', 'ПЛАШКА'], ['T', 'T', 'ТЕКСТ'],
+  ['IMG', '▣', 'КАРТИНКА'], ['ARROWS', '→', 'СТРЕЛКА'], ['N', '1', 'НОМЕР'],
+]
+const TOOL_HINT: Record<Tool, string> = {
+  select: 'Клик по элементу — выбрать. Перетащить — двигать. Двойной клик — редактировать текст справа.',
+  P: 'Клик по слайду поставит плашку. Текст и стиль — в панели справа.',
+  T: 'Клик по слайду поставит крупный текст.',
+  IMG: 'Клик по слайду поставит картинку. Путь — в панели справа.',
+  ARROWS: 'Клик по слайду поставит пунктирную стрелку-шину.',
+  N: 'Клик по слайду поставит пронумерованный кружок.',
+}
 
 export default function App() {
-  const [active, setActive] = useState<Tool>('photo')
-  const [toasts, setToasts] = useState<ToastMessage[]>([])
-  const [pendingSnippet, setPendingSnippet] = useState<PendingSnippet | null>(null)
-  const [mode, setMode] = useState<UiMode>(() => {
-    try {
-      const stored = localStorage.getItem(UI_MODE_KEY)
-      return isUiMode(stored) ? stored : 'simple'
-    } catch {
-      return 'simple'
+  const [deck, setDeck] = useState<Deck>(loadDeck)
+  const [past, setPast] = useState<Deck[]>([])
+  const [future, setFuture] = useState<Deck[]>([])
+  const [activeId, setActiveId] = useState(() => loadDeck().slides[0]?.id || '')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [tool, setTool] = useState<Tool>('select')
+  const [html, setHtml] = useState('')
+  const [scale, setScale] = useState(0.5)
+  const [serverId, setServerId] = useState<string | null>(null)
+  const [msg, setMsg] = useState('')
+  const stageRef = useRef<HTMLDivElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ id: string; sx: number; sy: number; x: number; y: number; moved: boolean } | null>(null)
+  const provRef = useRef<{ id: string; x: number; y: number } | null>(null)
+  const [prov, setProv] = useState<{ id: string; x: number; y: number } | null>(null)
+
+  const active = deck.slides.find(s => s.id === activeId) || deck.slides[0]
+  const selected = active?.elements.find(e => e.id === selectedId) || null
+
+  const commit = (next: Deck) => {
+    setPast(p => [...p.slice(-49), deck])
+    setFuture([])
+    setDeck(next)
+  }
+  const undo = () => {
+    if (!past.length) return
+    setFuture(f => [deck, ...f])
+    setDeck(past[past.length - 1])
+    setPast(p => p.slice(0, -1))
+  }
+  const redo = () => {
+    if (!future.length) return
+    setPast(p => [...p, deck])
+    setDeck(future[0])
+    setFuture(f => f.slice(1))
+  }
+
+  const patchSlide = (patch: Partial<Slide>) => {
+    if (!active) return
+    commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, ...patch } : s) })
+  }
+  const patchEl = (id: string, patch: Partial<El>) => {
+    if (!active) return
+    commit({ ...deck, slides: deck.slides.map(s => s.id === active.id
+      ? { ...s, elements: s.elements.map(e => e.id === id ? { ...e, ...patch } : e) } : s) })
+  }
+  const patchBg = (patch: Partial<Bg>) => {
+    if (!active) return
+    commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, bg: { ...s.bg, ...patch } } : s) })
+  }
+  const addEl = (type: El['type'], x: number, y: number) => {
+    if (!active) return
+    const el = newEl(type, x, y)
+    commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, elements: [...s.elements, el] } : s) })
+    setSelectedId(el.id)
+    setTool('select')
+  }
+  const removeSelected = () => {
+    if (!active || !selectedId) return
+    commit({ ...deck, slides: deck.slides.map(s => s.id === active.id
+      ? { ...s, elements: s.elements.filter(e => e.id !== selectedId) } : s) })
+    setSelectedId(null)
+  }
+  const duplicateSelected = () => {
+    if (!active || !selected) return
+    const copy = { ...selected, id: uid(), x: selected.x + 30, y: selected.y + 30 }
+    commit({ ...deck, slides: deck.slides.map(s => s.id === active.id
+      ? { ...s, elements: [...s.elements, copy] } : s) })
+    setSelectedId(copy.id)
+  }
+
+  // localStorage autosave
+  useEffect(() => {
+    const t = setTimeout(() => localStorage.setItem('xi-studio-v2', JSON.stringify(deck)), 400)
+    return () => clearTimeout(t)
+  }, [deck])
+
+  const payload = useMemo(() => ({
+    title: deck.title,
+    settings: deck.settings,
+    slides: deck.slides.map(s => ({
+      theme: s.theme, topic: s.title, sub: s.sub, sec: s.sec, fan: s.fan,
+      no: '', body: bodyOf(s), bg: s.bg,
+    })),
+  }), [deck])
+
+  useEffect(() => {
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch('/api/render/preview', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        })
+        if (!r.ok) throw new Error(await r.text())
+        const data = await r.json() as { html: string }
+        const idx = Math.max(0, deck.slides.findIndex(s => s.id === activeId))
+        // Keep the full document (its <style> lives in <head>) and hide the
+        // other slides instead of cutting out a bare <section>.
+        const css = `<style>section.s{display:none}section.s:nth-of-type(${idx + 1}){display:block}</style>`
+        setHtml(data.html.replace('</head>', `${css}</head>`))
+      } catch (e) { setMsg(`Превью: ${(e as Error).message}`) }
+    }, 350)
+    return () => clearTimeout(t)
+  }, [payload, activeId])
+
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    const upd = () => setScale(Math.min((el.clientWidth - 30) / 1920, (el.clientHeight - 30) / 1080))
+    upd()
+    const ro = new ResizeObserver(upd)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const d = dragRef.current
+      if (!d) return
+      const x = Math.round(d.x + (e.clientX - d.sx) / scale)
+      const y = Math.round(d.y + (e.clientY - d.sy) / scale)
+      d.moved = true
+      provRef.current = { id: d.id, x, y }
+      setProv(provRef.current)
     }
-  })
+    const up = () => {
+      const d = dragRef.current
+      if (!d) return
+      const p = provRef.current
+      dragRef.current = null
+      provRef.current = null
+      setProv(null)
+      if (d.moved && p) patchEl(d.id, { x: p.x, y: p.y })
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+  }, [scale, deck, activeId])
 
-  const changeMode = useCallback((next: UiMode) => {
-    setMode(next)
-    try { localStorage.setItem(UI_MODE_KEY, next) } catch { /* storage unavailable */ }
-  }, [])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() }
+      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSelected() }
+      if (e.key === 'Escape') { setTool('select'); setSelectedId(null) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [deck, selectedId])
 
-  const toast = useCallback<ToastFn>((text, type = 'info') => {
-    const id = Date.now() + Math.random()
-    setToasts(prev => [...prev, { id, text, type }])
-    setTimeout(
-      () => setToasts(prev => prev.filter(t => t.id !== id)),
-      type === 'error' ? 5000 : type === 'success' ? 3000 : 2500,
-    )
-  }, [])
+  const onStageClick = (e: React.MouseEvent) => {
+    if (tool === 'select' || !stageRef.current) return
+    const r = stageRef.current.getBoundingClientRect()
+    addEl(tool, Math.round((e.clientX - r.left) / scale), Math.round((e.clientY - r.top) / scale))
+  }
+  const startDrag = (e: React.PointerEvent, el: El) => {
+    if (tool !== 'select') return
+    e.stopPropagation()
+    setSelectedId(el.id)
+    dragRef.current = { id: el.id, sx: e.clientX, sy: e.clientY, x: el.x, y: el.y, moved: false }
+  }
 
-  // Shared bridge: PhotoLab sends a snippet here, SlideStudio consumes it.
-  // SlideStudio stays mounted, so no snippet is lost when switching tabs.
-  const insertSnippet = useCallback((code: string) => {
-    setPendingSnippet({ id: _snippetId++, code })
-    setActive('slide')
-  }, [])
+  const save = async () => {
+    try {
+      const body = JSON.stringify({ title: deck.title, settings: deck.settings, slides: payload.slides })
+      const r = serverId
+        ? await fetch(`/api/decks/${serverId}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body })
+        : await fetch('/api/decks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+      if (!r.ok) throw new Error(await r.text())
+      if (!serverId) setServerId((await r.json()).id)
+      setMsg('Сохранено')
+    } catch (e) { setMsg(`Ошибка сохранения: ${(e as Error).message}`) }
+  }
+  const exportPdf = async () => {
+    try {
+      const r = await fetch('/api/export/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+      if (!r.ok) throw new Error(await r.text())
+      const blob = await r.blob()
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'deck.pdf'; a.click()
+      URL.revokeObjectURL(a.href)
+    } catch (e) { setMsg(`PDF: ${(e as Error).message}`) }
+  }
+
+  const bg = active?.bg || bg0()
+  const particleOn = isParticle(bg.kind)
 
   return (
-    <div className="app-shell">
-      {/* ── Top bar ── */}
-      <header className="topbar">
-        <span className="topbar-logo">▣ XI STUDIO</span>
-        <nav className="topbar-nav">
-          {(['photo', 'slide', 'glyph'] as Tool[]).map(t => (
-            <button
-              key={t}
-              className={`topbar-tab${active === t ? ' active' : ''}`}
-              onClick={() => setActive(t)}
-            >
-              {t === 'photo' ? '◎ PHOTO LAB' : t === 'slide' ? '◫ SLIDE STUDIO' : '◈ GLYPH EDITOR'}
+    <div className="app">
+      <div className="topbar">
+        <span className="brand">XI STUDIO</span>
+        <input className="title-input" value={deck.title} onChange={e => commit({ ...deck, title: e.target.value })} />
+        <button className="btn" onClick={undo} disabled={!past.length}>↶</button>
+        <button className="btn" onClick={redo} disabled={!future.length}>↷</button>
+        <span className="spacer" />
+        <span className="note">{msg}</span>
+        <button className="btn" onClick={save}>СОХРАНИТЬ</button>
+        <button className="btn primary" onClick={exportPdf}>⤓ PDF</button>
+      </div>
+
+      <div className="workspace">
+        <div className="toolbar">
+          {TOOLS.map(([id, icon, label]) => (
+            <button key={id} className={`tool${tool === id ? ' active' : ''}`} onClick={() => setTool(id)}>
+              <b>{icon}</b><small>{label}</small>
             </button>
           ))}
-        </nav>
-        <div className="topbar-mode">
-          <span className="xi-label">РЕЖИМ</span>
-          {(['simple', 'pro'] as UiMode[]).map(m => (
-            <button
-              key={m}
-              className={`topbar-mode-btn${mode === m ? ' active' : ''}`}
-              onClick={() => changeMode(m)}
-              aria-pressed={mode === m}
-              title={m === 'simple' ? 'Базовый интерфейс' : 'Все инструменты и панели'}
-            >
-              {m.toUpperCase()}
-            </button>
-          ))}
+          <div className="hint">{TOOL_HINT[tool]}</div>
         </div>
-        <span className="topbar-right xi-label">xi-studio v0.1</span>
-      </header>
 
-      {/* ── Tool area: all tools stay mounted, hidden with CSS ── */}
-      <main className="tool-area">
-        <div className="tool-pane" style={{ display: active === 'photo' ? 'flex' : 'none' }} aria-hidden={active !== 'photo'}>
-          <PhotoLab toast={toast} onInsertSnippet={insertSnippet} />
+        <div className="stage-col">
+          <div className="stage-info">1920 × 1080 · клик по слайду ставит выбранный элемент</div>
+          <div className="stage-wrap" ref={wrapRef}>
+            <div className="stage" ref={stageRef} style={{ width: 1920 * scale, height: 1080 * scale }} onClick={onStageClick}>
+              {html && <iframe className="slide-iframe" srcDoc={html} sandbox="allow-scripts" style={{ transform: `scale(${scale})` }} />}
+              {active?.elements.map((el, i) => {
+                const box = elBox(el)
+                const pos = prov?.id === el.id ? prov : el
+                return (
+                  <div key={el.id}
+                    className={`el-box${selectedId === el.id ? ' selected' : ''}`}
+                    style={{ left: pos.x * scale, top: pos.y * scale, width: Math.max(8, box.w * scale), height: Math.max(8, box.h * scale), zIndex: 100 - i }}
+                    title={`${el.type} · ${el.text}`}
+                    onPointerDown={e => startDrag(e, el)}
+                    onDoubleClick={e => { e.stopPropagation(); setSelectedId(el.id) }}
+                    onClick={e => e.stopPropagation()}>
+                    <span className="el-tag">{el.type} · {el.text.slice(0, 18)}</span>
+                    {selectedId === el.id && <><span className="handle nw" /><span className="handle se" /></>}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+          <div className="slides">
+            {deck.slides.map((s, i) => (
+              <button key={s.id} className={`slide-tab${s.id === activeId ? ' active' : ''}`}
+                onClick={() => { setActiveId(s.id); setSelectedId(null) }}>
+                {String(i + 1).padStart(2, '0')} {s.title}
+              </button>
+            ))}
+            <button className="slide-tab" onClick={() => {
+              const s = newSlide(deck.slides.length + 1)
+              commit({ ...deck, slides: [...deck.slides, s] }); setActiveId(s.id)
+            }}>+ НОВЫЙ</button>
+            <button className="slide-tab" onClick={duplicateSelected}>+ ЭЛЕМЕНТ</button>
+            <button className="slide-tab" onClick={removeSelected}>− ЭЛЕМЕНТ</button>
+          </div>
         </div>
-        <div className="tool-pane" style={{ display: active === 'slide' ? 'flex' : 'none' }} aria-hidden={active !== 'slide'}>
-          <SlideStudio toast={toast} pendingSnippet={pendingSnippet} isActive={active === 'slide'} mode={mode} />
-        </div>
-        <div className="tool-pane" style={{ display: active === 'glyph' ? 'flex' : 'none' }} aria-hidden={active !== 'glyph'}>
-          <GlyphEditor toast={toast} />
-        </div>
-      </main>
 
-      {/* ── Toasts ── */}
-      <div className="toast-stack" aria-live="polite">
-        {toasts.map(t => <Toast key={t.id} text={t.text} type={t.type} />)}
+        <div className="inspector">
+          <div className="section">
+            <h3>Слайд</h3>
+            <div className="field"><label>Заголовок</label><input value={active?.title || ''} onChange={e => patchSlide({ title: e.target.value })} /></div>
+            <div className="field"><label>Подзаголовок</label><input value={active?.sub || ''} onChange={e => patchSlide({ sub: e.target.value })} /></div>
+            <div className="chips">
+              <button className={`chip${active?.theme === 'night' ? ' active' : ''}`} onClick={() => patchSlide({ theme: 'night', sec: '' })}>ТЁМНАЯ</button>
+              <button className={`chip${active?.theme === 'paper' ? ' active' : ''}`} onClick={() => patchSlide({ theme: 'paper', sec: '' })}>СВЕТЛАЯ</button>
+            </div>
+            <div className="field"><label>Акцент</label><input type="color" value={deck.settings.accent} onChange={e => commit({ ...deck, settings: { ...deck.settings, accent: e.target.value } })} /></div>
+          </div>
+
+          {selected ? (
+            <div className="section">
+              <h3>Элемент · {selected.type}</h3>
+              <div className="field"><label>Текст</label><textarea value={selected.text} onChange={e => patchEl(selected.id, { text: e.target.value })} /></div>
+              <div className="field"><label>Размер</label><input type="number" value={selected.size} onChange={e => patchEl(selected.id, { size: +e.target.value || 32 })} /></div>
+              {selected.type === 'P' && (
+                <div className="field"><label>Стиль</label><select value={selected.style} onChange={e => patchEl(selected.id, { style: e.target.value })}>
+                  <option value="pa">Акцент</option><option value="pk">Чёрная</option><option value="pw">Белая</option><option value="po">Обводка</option>
+                </select></div>
+              )}
+              <div className="field"><label>X / Y</label><input type="number" value={selected.x} onChange={e => patchEl(selected.id, { x: +e.target.value })} /><input type="number" value={selected.y} onChange={e => patchEl(selected.id, { y: +e.target.value })} /></div>
+              {selected.type === 'IMG' && <div className="field"><label>W / H</label><input type="number" value={selected.w} onChange={e => patchEl(selected.id, { w: +e.target.value })} /><input type="number" value={selected.h} onChange={e => patchEl(selected.id, { h: +e.target.value })} /></div>}
+            </div>
+          ) : (
+            <div className="section"><div className="note">Выбери элемент на слайде, чтобы менять текст и положение. Или выбери инструмент слева и кликни по слайду.</div></div>
+          )}
+
+          <div className="section">
+            <h3>Текстура фона</h3>
+            <div className="chips">
+              {TEXTURES.map(([k, label]) => (
+                <button key={k} className={`chip${!particleOn && bg.kind === k && bg.enabled ? ' active' : ''}`}
+                  onClick={() => patchBg({ enabled: k !== 'none', kind: k })}>{label}</button>
+              ))}
+            </div>
+            <div className="field"><label>Яркость</label><input className="range" type="range" min="0" max="1" step="0.05" value={bg.opacity} onChange={e => patchBg({ opacity: +e.target.value })} /></div>
+            <div className="field"><label>Плотность</label><input className="range" type="range" min="0" max="1" step="0.05" value={bg.intensity} onChange={e => patchBg({ intensity: +e.target.value })} /></div>
+          </div>
+
+          <div className="section">
+            <h3>Частицы</h3>
+            <div className="chips">
+              <button className={`chip${particleOn && bg.enabled ? ' active' : ''}`}
+                onClick={() => patchBg({ enabled: !bg.enabled || !particleOn, kind: particleOn ? bg.kind : 'particles' })}>
+                {particleOn && bg.enabled ? 'ВКЛ' : 'ВЫКЛ'}
+              </button>
+              {PARTICLES.map(([k, label]) => (
+                <button key={k} className={`chip${particleOn && bg.kind === k && bg.enabled ? ' active' : ''}`}
+                  onClick={() => patchBg({ enabled: true, kind: k })}>{label}</button>
+              ))}
+            </div>
+            <div className="field"><label>Яркость</label><input className="range" type="range" min="0" max="1" step="0.05" value={bg.opacity} onChange={e => patchBg({ opacity: +e.target.value })} /></div>
+            <div className="field"><label>Плотность</label><input className="range" type="range" min="0" max="1" step="0.05" value={bg.intensity} onChange={e => patchBg({ intensity: +e.target.value })} /></div>
+            <div className="field"><label>Зерно</label><input type="number" value={bg.seed} onChange={e => patchBg({ seed: +e.target.value || 0 })} /><button className="chip" onClick={() => patchBg({ seed: Math.floor(Math.random() * 99999) })}>RAND</button></div>
+            <div className="note">Текстура и частицы — разные режимы одного слоя фона.</div>
+          </div>
+        </div>
       </div>
     </div>
   )

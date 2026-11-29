@@ -1,0 +1,52 @@
+*{box-sizing:border-box}
+:root{
+  --bg:#07080D;--panel:#0E1120;--line:#23283F;--text:#ECECF2;--muted:#9A9AA6;
+  --accent:#8B9CFF;--accent-d:#4B55D6;--font:'Martian Mono',ui-monospace,monospace;
+}
+html,body,#root{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:12px;overflow:hidden}
+button,input,textarea,select{font-family:var(--font)}
+button{cursor:pointer}
+.app{display:flex;flex-direction:column;height:100vh}
+.topbar{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);background:#0A0C16}
+.brand{font-weight:700;letter-spacing:.06em;color:var(--accent)}
+.title-input{background:#11162A;color:var(--text);border:1px solid var(--line);padding:6px 9px;width:260px}
+.topbar .spacer{flex:1}
+.btn{background:#151A2E;color:var(--text);border:1px solid var(--line);padding:7px 12px}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:#0A0A10;border-color:var(--accent);font-weight:700}
+.btn.on{background:var(--accent-d);color:#fff;border-color:var(--accent-d)}
+.workspace{display:flex;flex:1;min-height:0}
+.toolbar{width:104px;border-right:1px solid var(--line);background:#0B0E1A;display:flex;flex-direction:column;gap:5px;padding:8px;overflow:auto}
+.tool{display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 3px;background:#121728;color:var(--muted);border:1px solid transparent}
+.tool b{font-size:15px;font-weight:500;color:var(--text)}
+.tool.active{border-color:var(--accent);background:#1A2140;color:var(--text)}
+.tool small{font-size:9px}
+.hint{margin-top:auto;color:var(--muted);font-size:10px;line-height:1.45;border-top:1px solid var(--line);padding-top:8px}
+.stage-col{flex:1;min-width:0;display:flex;flex-direction:column;background:#080A12}
+.stage-info{padding:5px 10px;color:var(--muted);border-bottom:1px solid var(--line)}
+.stage-wrap{flex:1;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.stage{position:relative;background:#000;flex:none;box-shadow:0 0 0 1px var(--line)}
+.slide-iframe{position:absolute;left:0;top:0;width:1920px;height:1080px;border:0;transform-origin:top left;pointer-events:none}
+.el-box{position:absolute;border:1px dashed rgba(139,156,255,.42);cursor:move}
+.el-box:hover{border-color:var(--accent);background:rgba(139,156,255,.08)}
+.el-box.selected{border:1px solid var(--accent);background:rgba(139,156,255,.12)}
+.el-tag{position:absolute;left:0;top:-14px;color:var(--accent);font-size:9px;white-space:nowrap;background:#0A0C16;padding:0 3px}
+.handle{position:absolute;width:8px;height:8px;background:var(--accent);border:1px solid #fff}
+.handle.nw{left:0;top:0;transform:translate(-50%,-50%)}
+.handle.se{right:0;bottom:0;transform:translate(50%,50%)}
+.inspector{width:330px;border-left:1px solid var(--line);background:#0C0F1C;display:flex;flex-direction:column;overflow:auto}
+.section{padding:10px;border-bottom:1px solid var(--line)}
+.section h3{margin:0 0 8px;font-size:10px;letter-spacing:.14em;color:var(--accent);font-weight:500;text-transform:uppercase}
+.field{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.field label{width:72px;color:var(--muted);font-size:10px}
+.field input,.field textarea,.field select{flex:1;min-width:0;background:#11162A;color:var(--text);border:1px solid var(--line);padding:5px 6px}
+.field textarea{min-height:62px;resize:vertical}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{padding:6px 9px;background:#121728;color:var(--muted);border:1px solid var(--line);font-size:10px}
+.chip.active{background:var(--accent-d);color:#fff;border-color:var(--accent)}
+.slides{height:104px;overflow:auto;display:flex;gap:5px;padding:8px;border-top:1px solid var(--line);background:#0A0C16}
+.slide-tab{min-width:104px;padding:6px;background:#121728;border:1px solid var(--line);color:var(--muted);text-align:left;font-size:10px}
+.slide-tab.active{border-color:var(--accent);color:var(--text)}
+.range{width:100%}
+.note{color:var(--muted);font-size:10px;line-height:1.5}
