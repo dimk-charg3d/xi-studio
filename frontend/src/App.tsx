@@ -20,7 +20,7 @@ function newEl(type: El['type'], x: number, y: number): El {
   if (type === 'P') return { ...base, text: 'ключевое', size: 32 }
   if (type === 'T') return { ...base, text: 'Главный тезис', size: 56 }
   if (type === 'IMG') return { ...base, text: 'assets/earth.png', w: 480, h: 300 }
-  if (type === 'ARROWS') return { ...base, text: 'M 200 500 H 800', w: 700, h: 2 }
+  if (type === 'ARROWS') return { ...base, text: 'M 0 0 H 300', w: 700, h: 2, color: '#8B9CFF' }
   return { ...base, text: '1', size: 24, w: 46, h: 46, color: '#8B9CFF' }
 }
 
@@ -85,8 +85,10 @@ function elToDsl(e: El): string {
   }
   if (e.type === 'IMG') return `{IMG(${q(e.text)}, ${e.x}, ${e.y}, w=${e.w}, h=${e.h})}`
   if (e.type === 'ARROWS') {
-    const pts = parsePath(e.text).map(p => ({ x: p.x + e.x, y: p.y + e.y }))
-    return `{ARROWS([${q(pathFromPoints(pts))}], ACC)}`
+    const branches = parseBranches(e.text).map(pts => pts.map(p => ({ x: p.x + e.x, y: p.y + e.y })))
+    const list = branches.map(pts => q(pathFromPoints(pts))).join(', ')
+    const col = e.color && e.color !== '#ECECF2' ? q(e.color) : 'ACC'
+    return `{ARROWS([${list}], ${col})}`
   }
   return `{N(${e.x}, ${e.y}, ${q(e.text)}, col=${q(e.color || '#8B9CFF')})}`
 }
@@ -103,28 +105,38 @@ type Pt = { x: number; y: number }
 function parsePath(s: string): Pt[] {
   const pts: Pt[] = []
   let cur: Pt = { x: 0, y: 0 }
-  const re = /([MHV])\s*(-?\d+(?:\.\d+)?)(?:\s+(-?\d+(?:\.\d+)?))?/g
+  const clean = (s || '').trim().replace(/^!/, '')
+  const re = /([MLHV])\s*(-?\d+(?:\.\d+)?)(?:[\s,]+(-?\d+(?:\.\d+)?))?/g
   let m: RegExpExecArray | null
-  while ((m = re.exec(s || ''))) {
+  while ((m = re.exec(clean))) {
     const a = Number(m[2])
     const b = m[3] != null ? Number(m[3]) : null
-    if (m[1] === 'M' && b != null) cur = { x: a, y: b }
+    if ((m[1] === 'M' || m[1] === 'L') && b != null) cur = { x: a, y: b }
     else if (m[1] === 'H') cur = { x: a, y: cur.y }
     else if (m[1] === 'V') cur = { x: cur.x, y: a }
     else continue
     pts.push({ ...cur })
   }
-  return pts.length ? pts : [{ x: 0, y: 0 }, { x: 400, y: 0 }]
+  return pts.length ? pts : [{ x: 0, y: 0 }, { x: 300, y: 0 }]
 }
 
 function pathFromPoints(pts: Pt[]): string {
-  if (!pts.length) return 'M 0 0'
+  if (!pts.length) return 'M0 0'
   let out = `M${pts[0].x} ${pts[0].y}`
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i]
     out += a.y === b.y ? ` H${b.x}` : a.x === b.x ? ` V${b.y}` : ` L${b.x} ${b.y}`
   }
   return out
+}
+
+function parseBranches(s: string): Pt[][] {
+  const lines = (s || '').split('\n').map(l => l.trim()).filter(Boolean)
+  return lines.length ? lines.map(parsePath) : [[{ x: 0, y: 0 }, { x: 300, y: 0 }]]
+}
+
+function branchesToText(branches: Pt[][]): string {
+  return branches.map(pathFromPoints).join('\n')
 }
 
 function elBox(e: El) {
@@ -179,8 +191,8 @@ export default function App() {
   const [msg, setMsg] = useState('')
   const stageRef = useRef<HTMLDivElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
-  type Prov = { id: string; x: number; y: number; kind?: 'move' | 'vertex'; points?: Pt[] }
-  const dragRef = useRef<{ id: string; sx: number; sy: number; x: number; y: number; moved: boolean; kind: 'move' | 'vertex'; index: number; points: Pt[] } | null>(null)
+  type Prov = { id: string; x: number; y: number; kind?: 'move' | 'vertex'; branches?: Pt[][] }
+  const dragRef = useRef<{ id: string; sx: number; sy: number; x: number; y: number; moved: boolean; kind: 'move' | 'vertex'; branchIdx: number; index: number; branches: Pt[][] } | null>(null)
   const provRef = useRef<Prov | null>(null)
   const [prov, setProv] = useState<Prov | null>(null)
 
@@ -296,18 +308,22 @@ export default function App() {
       const dx = (e.clientX - d.sx) / scale
       const dy = (e.clientY - d.sy) / scale
       d.moved = true
-      if (d.kind === 'vertex' && d.points[d.index]) {
-        const cur = d.points[d.index]
-        const prev = d.points[d.index - 1]
-        const next = d.points[d.index + 1]
-        let axis: 'h' | 'v'
-        if (prev?.y === cur.y || next?.y === cur.y) axis = 'v'
-        else axis = 'h'
-        const absX = axis === 'h' ? d.x + cur.x + dx : d.x + cur.x
-        const absY = axis === 'v' ? d.y + cur.y + dy : d.y + cur.y
-        const rel = { x: Math.round(absX - d.x), y: Math.round(absY - d.y) }
-        const pts = d.points.map((p, i) => i === d.index ? rel : p)
-        provRef.current = { id: d.id, x: d.x, y: d.y, kind: 'vertex', points: pts }
+      if (d.kind === 'vertex') {
+        const branch = d.branches[d.branchIdx] || []
+        const cur = branch[d.index]
+        if (!cur) return
+        let rx = Math.round(cur.x + dx)
+        let ry = Math.round(cur.y + dy)
+        const prev = branch[d.index - 1]
+        const next = branch[d.index + 1]
+        if (prev && Math.abs(rx - prev.x) <= 8) rx = prev.x
+        else if (next && Math.abs(rx - next.x) <= 8) rx = next.x
+        if (prev && Math.abs(ry - prev.y) <= 8) ry = prev.y
+        else if (next && Math.abs(ry - next.y) <= 8) ry = next.y
+        const nextBranches = d.branches.map((br, bi) =>
+          bi === d.branchIdx ? br.map((pt, pi) => (pi === d.index ? { x: rx, y: ry } : pt)) : br
+        )
+        provRef.current = { id: d.id, x: d.x, y: d.y, kind: 'vertex', branches: nextBranches }
       } else {
         provRef.current = {
           id: d.id,
@@ -326,7 +342,7 @@ export default function App() {
       provRef.current = null
       setProv(null)
       if (!d.moved || !p) return
-      if (d.kind === 'vertex' && p.points) patchEl(d.id, { text: pathFromPoints(p.points) })
+      if (d.kind === 'vertex' && p.branches) patchEl(d.id, { text: branchesToText(p.branches) })
       else patchEl(d.id, { x: p.x, y: p.y })
     }
     window.addEventListener('pointermove', move)
@@ -369,12 +385,13 @@ export default function App() {
     }
     addEl(tool, x, y)
   }
-  const insertArrowVertex = (el: El, e: React.MouseEvent) => {
+  const insertArrowVertex = (el: El, e: React.MouseEvent, branchIdx = 0) => {
     if (el.type !== 'ARROWS' || !stageRef.current) return
     const r = stageRef.current.getBoundingClientRect()
-    const px = (e.clientX - r.left) / scale
-    const py = (e.clientY - r.top) / scale
-    const pts = parsePath(el.text)
+    const px = (e.clientX - r.left) / scale - el.x
+    const py = (e.clientY - r.top) / scale - el.y
+    const branches = parseBranches(el.text)
+    const pts = branches[branchIdx] || branches[0]
     let best = 0
     let bestD = Infinity
     for (let i = 0; i < pts.length - 1; i++) {
@@ -385,15 +402,11 @@ export default function App() {
       const d = Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy))
       if (d < bestD) { bestD = d; best = i }
     }
-    const a = pts[best], b = pts[best + 1]
-    const p: Pt = a.y === b.y
-      ? { x: Math.round(px), y: a.y }
-      : a.x === b.x
-        ? { x: a.x, y: Math.round(py) }
-        : { x: Math.round(px), y: Math.round(py) }
-    const next = pts.slice()
-    next.splice(best + 1, 0, p)
-    patchEl(el.id, { text: pathFromPoints(next) })
+    const p: Pt = { x: Math.round(px), y: Math.round(py) }
+    const nextPts = pts.slice()
+    nextPts.splice(best + 1, 0, p)
+    const nextBranches = branches.map((br, bi) => bi === branchIdx ? nextPts : br)
+    patchEl(el.id, { text: branchesToText(nextBranches) })
   }
 
   const onStageMove = (e: React.MouseEvent) => {
@@ -401,13 +414,13 @@ export default function App() {
     const r = stageRef.current.getBoundingClientRect()
     setCursor({ x: Math.round((e.clientX - r.left) / scale), y: Math.round((e.clientY - r.top) / scale) })
   }
-  const startDrag = (e: React.PointerEvent, el: El, kind: 'move' | 'vertex' = 'move', index = -1) => {
+  const startDrag = (e: React.PointerEvent, el: El, kind: 'move' | 'vertex' = 'move', index = -1, branchIdx = 0) => {
     if (tool !== 'select') return
     e.stopPropagation()
     setSelectedId(el.id)
     dragRef.current = {
       id: el.id, sx: e.clientX, sy: e.clientY, x: el.x, y: el.y,
-      moved: false, kind, index, points: el.type === 'ARROWS' ? parsePath(el.text) : [],
+      moved: false, kind, branchIdx, index, branches: el.type === 'ARROWS' ? parseBranches(el.text) : [],
     }
   }
 
@@ -477,16 +490,26 @@ export default function App() {
                 const p = prov?.id === el.id ? prov : null
                 const origin = p || el
                 if (el.type === 'ARROWS') {
-                  const abs = (p?.points || parsePath(el.text))
-                    .map(pt => ({ x: origin.x + pt.x, y: origin.y + pt.y }))
+                  const branches = p?.branches || parseBranches(el.text)
                   return (
                     <svg key={el.id} className="arrow-hit" width="1920" height="1080"
                       style={{ transform: `scale(${scale})`, zIndex: 100 - i }}>
-                      <path d={pathFromPoints(abs)} stroke="transparent" strokeWidth="14" fill="none"
-                        pointerEvents="stroke"
-                        onPointerDown={e => startDrag(e, el)}
-                        onDoubleClick={e => { e.stopPropagation(); setSelectedId(el.id); insertArrowVertex(el, e) }}
-                        onClick={e => e.stopPropagation()} />
+                      {branches.map((br, bi) => {
+                        const abs = br.map(pt => ({ x: origin.x + pt.x, y: origin.y + pt.y }))
+                        const dStr = pathFromPoints(abs)
+                        return (
+                          <g key={bi}>
+                            {p?.kind === 'vertex' && (
+                              <path d={dStr} stroke="#8B9CFF" strokeWidth="2.5" strokeDasharray="6 6" fill="none" />
+                            )}
+                            <path d={dStr} stroke="transparent" strokeWidth="14" fill="none"
+                              pointerEvents="stroke"
+                              onPointerDown={e => startDrag(e, el)}
+                              onDoubleClick={e => { e.stopPropagation(); setSelectedId(el.id); insertArrowVertex(el, e, bi) }}
+                              onClick={e => e.stopPropagation()} />
+                          </g>
+                        )
+                      })}
                     </svg>
                   )
                 }
@@ -505,14 +528,16 @@ export default function App() {
               {selected && selected.type === 'ARROWS' && (() => {
                 const p = prov?.id === selected.id ? prov : null
                 const origin = p || selected
-                const pts = p?.points || parsePath(selected.text)
-                return pts.map((pt, i) => (
-                  <span key={i}
-                    className="vertex-handle"
-                    style={{ left: (origin.x + pt.x) * scale, top: (origin.y + pt.y) * scale }}
-                    onPointerDown={e => startDrag(e, selected, 'vertex', i)}
-                    onClick={e => e.stopPropagation()} />
-                ))
+                const branches = p?.branches || parseBranches(selected.text)
+                return branches.flatMap((br, bi) =>
+                  br.map((pt, pi) => (
+                    <span key={`${bi}-${pi}`}
+                      className="vertex-handle"
+                      style={{ left: (origin.x + pt.x) * scale, top: (origin.y + pt.y) * scale }}
+                      onPointerDown={e => startDrag(e, selected, 'vertex', pi, bi)}
+                      onClick={e => e.stopPropagation()} />
+                  ))
+                )
               })()}
             </div>
           </div>
@@ -536,8 +561,56 @@ export default function App() {
           {selected ? (
             <div className="section">
               <h3>Элемент · {selected.type}</h3>
-              <div className="field"><label>Текст</label><textarea value={selected.text} onChange={e => patchEl(selected.id, { text: e.target.value })} /></div>
-              <div className="field"><label>Размер</label><input type="number" value={selected.size} onChange={e => patchEl(selected.id, { size: +e.target.value || 32 })} /></div>
+              {selected.type === 'ARROWS' ? (
+                <>
+                  <div className="field"><label>Цвет</label>
+                    <select value={selected.color || '#8B9CFF'} onChange={e => patchEl(selected.id, { color: e.target.value })}>
+                      <option value={deck.settings.accent}>Акцент</option>
+                      <option value="#ECECF2">Белый</option>
+                      <option value="#0A0A10">Чёрный</option>
+                      <option value="#9A9AA6">Серый</option>
+                    </select>
+                    <input type="color" value={selected.color || '#8B9CFF'} onChange={e => patchEl(selected.id, { color: e.target.value })} />
+                  </div>
+                  <div className="chips" style={{ marginBottom: 8 }}>
+                    <button className="chip" onClick={() => {
+                      const br = parseBranches(selected.text)
+                      const s0 = br[0]?.[0] || { x: 0, y: 0 }
+                      const offsetY = (br.length % 2 === 1 ? 1 : -1) * 90 * Math.ceil(br.length / 2)
+                      patchEl(selected.id, { text: branchesToText([...br, [s0, { x: s0.x + 160, y: s0.y }, { x: s0.x + 160, y: s0.y + offsetY }, { x: s0.x + 280, y: s0.y + offsetY }]]) })
+                    }}>+ ВЕТКА ОТ НАЧАЛА</button>
+                    <button className="chip" onClick={() => {
+                      const br = parseBranches(selected.text)
+                      const b0 = br[0] || [{ x: 0, y: 0 }, { x: 200, y: 0 }]
+                      const mid = b0[Math.floor(b0.length / 2)] || b0[b0.length - 1]
+                      const offsetY = (br.length % 2 === 1 ? 1 : -1) * 100
+                      patchEl(selected.id, { text: branchesToText([...br, [mid, { x: mid.x, y: mid.y + offsetY }, { x: mid.x + 160, y: mid.y + offsetY }]]) })
+                    }}>+ ВЕТКА ОТ УЗЛА</button>
+                  </div>
+                  {parseBranches(selected.text).map((br, bi, all) => (
+                    <div key={bi} className="field">
+                      <label>Ветка {bi + 1}</label>
+                      <span className="note" style={{ flex: 1 }}>{br.length} верш.</span>
+                      <button className="chip" onClick={() => {
+                        const last = br[br.length - 1]
+                        const next = [...br, { x: last.x + 100, y: last.y }]
+                        patchEl(selected.id, { text: branchesToText(all.map((b, i) => i === bi ? next : b)) })
+                      }}>+ Т</button>
+                      {all.length > 1 && (
+                        <button className="chip" onClick={() => {
+                          patchEl(selected.id, { text: branchesToText(all.filter((_, i) => i !== bi)) })
+                        }}>✕</button>
+                      )}
+                    </div>
+                  ))}
+                  <div className="field"><label>Путь</label><textarea value={selected.text} onChange={e => patchEl(selected.id, { text: e.target.value })} /></div>
+                </>
+              ) : (
+                <>
+                  <div className="field"><label>Текст</label><textarea value={selected.text} onChange={e => patchEl(selected.id, { text: e.target.value })} /></div>
+                  <div className="field"><label>Размер</label><input type="number" value={selected.size} onChange={e => patchEl(selected.id, { size: +e.target.value || 32 })} /></div>
+                </>
+              )}
               {(selected.type === 'T' || selected.type === 'N') && (
                 <div className="field"><label>Цвет</label>
                   <select value={selected.color} onChange={e => patchEl(selected.id, { color: e.target.value })}>
