@@ -449,6 +449,8 @@ def render_slides_html(
         body = eval_body(sl.get("body", ""), annotate=annotate)
         if font_base.startswith("/static"):
             body = body.replace('src="assets/', 'src="/static/assets/')
+        else:
+            body = body.replace('src="/static/assets/', 'src="assets/')
         fan = bool(sl.get("fan", False))
         no = sl.get("no")
         effects.append(_wrap_effect(_effect_html(sl.get("bg"), theme)))
