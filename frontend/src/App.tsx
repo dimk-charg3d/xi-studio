@@ -83,6 +83,15 @@ const TOOLS: [Tool, string, string][] = [
   ['select', '⌖', 'ВЫБРАТЬ'], ['P', '▬', 'ПЛАШКА'], ['T', 'T', 'ТЕКСТ'],
   ['IMG', '▣', 'КАРТИНКА'], ['ARROWS', '→', 'СТРЕЛКА'], ['N', '1', 'НОМЕР'],
 ]
+const SIZES: [number, string][] = [[24, 'S'], [40, 'M'], [64, 'L'], [120, 'XL'], [200, 'XXL']]
+const PALETTE: [string, string, string][] = [
+  ['СИНИЙ', '#8B9CFF', '#4B55D6'],
+  ['ЗЕЛЁНЫЙ', '#7FE0B5', '#1E8E5A'],
+  ['ЯНТАРЬ', '#E8A33D', '#B26F1B'],
+  ['БЕЛЫЙ', '#ECECF2', '#9A9AA6'],
+  ['ЧЁРНЫЙ', '#0A0A10', '#3A3A44'],
+]
+
 const TOOL_HINT: Record<Tool, string> = {
   select: 'Клик по элементу — выбрать. Перетащить — двигать. Двойной клик — редактировать текст справа.',
   P: 'Клик по слайду поставит плашку. Текст и стиль — в панели справа.',
@@ -99,6 +108,7 @@ export default function App() {
   const [activeId, setActiveId] = useState(() => loadDeck().slides[0]?.id || '')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tool, setTool] = useState<Tool>('select')
+  const [sizePreset, setSizePreset] = useState(64)
   const [html, setHtml] = useState('')
   const [scale, setScale] = useState(0.5)
   const [serverId, setServerId] = useState<string | null>(null)
@@ -145,7 +155,8 @@ export default function App() {
   }
   const addEl = (type: El['type'], x: number, y: number) => {
     if (!active) return
-    const el = newEl(type, x, y)
+    const base = newEl(type, x, y)
+    const el = type === 'P' || type === 'T' ? { ...base, size: sizePreset } : base
     commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, elements: [...s.elements, el] } : s) })
     setSelectedId(el.id)
     setTool('select')
@@ -244,7 +255,8 @@ export default function App() {
   }, [deck, selectedId])
 
   const onStageClick = (e: React.MouseEvent) => {
-    if (tool === 'select' || !stageRef.current) return
+    if (!stageRef.current) return
+    if (tool === 'select') { setSelectedId(null); return }
     const r = stageRef.current.getBoundingClientRect()
     addEl(tool, Math.round((e.clientX - r.left) / scale), Math.round((e.clientY - r.top) / scale))
   }
@@ -342,20 +354,15 @@ export default function App() {
         </div>
 
         <div className="inspector">
-          <div className="section">
-            <h3>Слайд</h3>
-            <div className="field"><label>Заголовок</label><input value={active?.title || ''} onChange={e => patchSlide({ title: e.target.value })} /></div>
-            <div className="field"><label>Подзаголовок</label><input value={active?.sub || ''} onChange={e => patchSlide({ sub: e.target.value })} /></div>
-            <div className="chips">
-              <button className={`chip${active?.theme === 'night' ? ' active' : ''}`} onClick={() => patchSlide({ theme: 'night', sec: '' })}>ТЁМНАЯ</button>
-              <button className={`chip${active?.theme === 'paper' ? ' active' : ''}`} onClick={() => patchSlide({ theme: 'paper', sec: '' })}>СВЕТЛАЯ</button>
-            </div>
-            <div className="field"><label>Акцент</label><input type="color" value={deck.settings.accent} onChange={e => commit({ ...deck, settings: { ...deck.settings, accent: e.target.value } })} /></div>
-          </div>
-
           {selected ? (
             <div className="section">
               <h3>Элемент · {selected.type}</h3>
+              <div className="chips">
+                {SIZES.map(([n, label]) => (
+                  <button key={n} className={`chip${selected.size === n ? ' active' : ''}`}
+                    onClick={() => { setSizePreset(n); patchEl(selected.id, { size: n }) }}>{label}</button>
+                ))}
+              </div>
               <div className="field"><label>Текст</label><textarea value={selected.text} onChange={e => patchEl(selected.id, { text: e.target.value })} /></div>
               <div className="field"><label>Размер</label><input type="number" value={selected.size} onChange={e => patchEl(selected.id, { size: +e.target.value || 32 })} /></div>
               {selected.type === 'P' && (
@@ -365,9 +372,33 @@ export default function App() {
               )}
               <div className="field"><label>X / Y</label><input type="number" value={selected.x} onChange={e => patchEl(selected.id, { x: +e.target.value })} /><input type="number" value={selected.y} onChange={e => patchEl(selected.id, { y: +e.target.value })} /></div>
               {selected.type === 'IMG' && <div className="field"><label>W / H</label><input type="number" value={selected.w} onChange={e => patchEl(selected.id, { w: +e.target.value })} /><input type="number" value={selected.h} onChange={e => patchEl(selected.id, { h: +e.target.value })} /></div>}
+              <div className="note">Клик по пустому месту слайда — вернуться к настройкам слайда.</div>
             </div>
           ) : (
-            <div className="section"><div className="note">Выбери элемент на слайде, чтобы менять текст и положение. Или выбери инструмент слева и кликни по слайду.</div></div>
+            <div className="section">
+              <h3>Слайд</h3>
+              <div className="field"><label>Заголовок</label><input value={active?.title || ''} onChange={e => patchSlide({ title: e.target.value })} /></div>
+              <div className="field"><label>Подзаголовок</label><input value={active?.sub || ''} onChange={e => patchSlide({ sub: e.target.value })} /></div>
+              <div className="chips">
+                <button className={`chip${active?.theme === 'night' ? ' active' : ''}`} onClick={() => patchSlide({ theme: 'night', sec: '' })}>ТЁМНАЯ</button>
+                <button className={`chip${active?.theme === 'paper' ? ' active' : ''}`} onClick={() => patchSlide({ theme: 'paper', sec: '' })}>СВЕТЛАЯ</button>
+              </div>
+              <div className="chips" style={{ marginTop: 8 }}>
+                {SIZES.map(([n, label]) => (
+                  <button key={n} className={`chip${sizePreset === n ? ' active' : ''}`}
+                    onClick={() => setSizePreset(n)}>{label}</button>
+                ))}
+              </div>
+              <div className="field"><label>Акцент</label><input type="color" value={deck.settings.accent} onChange={e => commit({ ...deck, settings: { ...deck.settings, accent: e.target.value } })} /></div>
+              <div className="chips" style={{ marginTop: 6 }}>
+                {PALETTE.map(([label, a, d]) => (
+                  <button key={label} className={`chip${deck.settings.accent.toLowerCase() === a.toLowerCase() ? ' active' : ''}`}
+                    style={{ borderLeft: `4px solid ${a}` }}
+                    onClick={() => commit({ ...deck, settings: { ...deck.settings, accent: a, accent_d: d } })}>{label}</button>
+                ))}
+              </div>
+              <div className="note">Размер задаёт новые плашки и текст. Цвета — как в оригинальной XI-колоде.</div>
+            </div>
           )}
 
           <div className="section">
