@@ -431,16 +431,10 @@ export default function App() {
               <div className="chips" style={{ marginTop: 6 }}>
                 <button className={`chip${baseTheme === 'night' && active?.sec === 'blue' ? ' active' : ''}`}
                   style={{ borderLeft: '4px solid #0F1440', background: 'rgba(15,20,64,.55)' }}
-                  onClick={() => patchSlide({ theme: 'night', sec: 'blue' })}>СИНИЙ · ТЁМНЫЙ</button>
+                  onClick={() => patchSlide({ theme: 'night', sec: 'blue' })}>СИНИЙ</button>
                 <button className={`chip${baseTheme === 'night' && active?.sec === 'green' ? ' active' : ''}`}
                   style={{ borderLeft: '4px solid #09211A', background: 'rgba(9,33,26,.55)' }}
-                  onClick={() => patchSlide({ theme: 'night', sec: 'green' })}>ЗЕЛЁНЫЙ · ТЁМНЫЙ</button>
-                <button className={`chip${baseTheme === 'paper' && active?.sec === 'blue' ? ' active' : ''}`}
-                  style={{ borderLeft: '4px solid #F1F2F9', background: 'rgba(241,242,249,.75)', color: '#0A0A10' }}
-                  onClick={() => patchSlide({ theme: 'paper', sec: 'blue' })}>СИНИЙ · СВЕТЛЫЙ</button>
-                <button className={`chip${baseTheme === 'paper' && active?.sec === 'green' ? ' active' : ''}`}
-                  style={{ borderLeft: '4px solid #F0F5F1', background: 'rgba(240,245,241,.75)', color: '#0A0A10' }}
-                  onClick={() => patchSlide({ theme: 'paper', sec: 'green' })}>ЗЕЛЁНЫЙ · СВЕТЛЫЙ</button>
+                  onClick={() => patchSlide({ theme: 'night', sec: 'green' })}>ЗЕЛЁНЫЙ</button>
               </div>
               <div className="chips" style={{ marginTop: 8 }}>
                 {SIZES.map(([n, label]) => (
