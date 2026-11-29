@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'N'
-type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
+type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; flipX?: boolean; flipY?: boolean; rot?: number; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
 type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg'; cell: number }
 type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; gb?: string; elements: El[]; bg: Bg }
 type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
@@ -84,8 +84,15 @@ function elToDsl(e: El): string {
     return `{T(${e.x}, ${e.y}, ${q(e.text)}, ${e.size}, extra='${css}', cls="w")}`
   }
   if (e.type === 'IMG') {
-    const op = e.opacity != null && e.opacity < 1 ? `, extra='opacity:${e.opacity}'` : ''
-    return `{IMG(${q(e.text)}, ${e.x}, ${e.y}, w=${e.w}, h=${e.h}${op})}`
+    const styles: string[] = []
+    if (e.opacity != null && e.opacity < 1) styles.push(`opacity:${e.opacity}`)
+    const tf: string[] = []
+    if (e.flipX) tf.push('scaleX(-1)')
+    if (e.flipY) tf.push('scaleY(-1)')
+    if (e.rot) tf.push(`rotate(${e.rot}deg)`)
+    if (tf.length) styles.push(`transform:${tf.join(' ')}`)
+    const extra = styles.length ? `, extra='${styles.join(';')}'` : ''
+    return `{IMG(${q(e.text)}, ${e.x}, ${e.y}, w=${e.w}, h=${e.h}${extra})}`
   }
   if (e.type === 'ARROWS') {
     const branches = parseBranches(e.text).map(pts => pts.map(p => ({ x: p.x + e.x, y: p.y + e.y })))
@@ -722,6 +729,15 @@ export default function App() {
                 <>
                   <div className="field"><label>W / H</label><input type="number" value={selected.w} onChange={e => patchEl(selected.id, { w: +e.target.value })} /><input type="number" value={selected.h} onChange={e => patchEl(selected.id, { h: +e.target.value })} /></div>
                   <div className="field"><label>Прозрачн.</label><input className="range" type="range" min="0.05" max="1" step="0.05" value={selected.opacity ?? 1} onChange={e => patchEl(selected.id, { opacity: +e.target.value })} /><span className="note">{Math.round((selected.opacity ?? 1) * 100)}%</span></div>
+                  <div className="field">
+                    <label>Трансформ</label>
+                    <div className="chips">
+                      <button className={`chip${selected.flipX ? ' active' : ''}`} title="Отразить по горизонтали" onClick={() => patchEl(selected.id, { flipX: !selected.flipX })}>⇄ ГОРИЗ.</button>
+                      <button className={`chip${selected.flipY ? ' active' : ''}`} title="Отразить по вертикали" onClick={() => patchEl(selected.id, { flipY: !selected.flipY })}>⇅ ВЕРТ.</button>
+                      <button className="chip" title="Повернуть на 90°" onClick={() => patchEl(selected.id, { rot: ((selected.rot || 0) + 90) % 360 })}>↻ 90°</button>
+                    </div>
+                  </div>
+                  <div className="field"><label>Угол °</label><input type="number" value={selected.rot || 0} onChange={e => patchEl(selected.id, { rot: +e.target.value || 0 })} /></div>
                   <div className="field"><label>Фильтр</label>
                     <select value={artFilter} onChange={e => setArtFilter(e.target.value)}>
                       <option value="two_tone_stipple">Two-Tone Stipple</option>
