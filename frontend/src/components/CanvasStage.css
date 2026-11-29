@@ -1,0 +1,75 @@
+/* Overlay for direct element editing. Only the boxes themselves take pointer
+   events; the container stays transparent so tool click-to-place still works. */
+.canvas-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.xi-el-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  pointer-events: auto;
+  cursor: move;
+}
+.xi-el-box:hover {
+  border-color: rgba(139, 156, 255, 0.55);
+}
+.xi-el-box.selected {
+  border: 1px solid var(--accent);
+  box-shadow: 0 0 0 1px rgba(139, 156, 255, 0.25);
+}
+
+.xi-el-handle {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background: var(--accent);
+  border: 1px solid #fff;
+  box-sizing: border-box;
+  cursor: nwse-resize;
+}
+.xi-el-handle.nw { left: 0; top: 0; transform: translate(-50%, -50%); cursor: nwse-resize; }
+.xi-el-handle.ne { right: 0; top: 0; transform: translate(50%, -50%); cursor: nesw-resize; }
+.xi-el-handle.sw { left: 0; bottom: 0; transform: translate(-50%, 50%); cursor: nesw-resize; }
+.xi-el-handle.se { right: 0; bottom: 0; transform: translate(50%, 50%); cursor: nwse-resize; }
+
+.xi-el-actions {
+  position: absolute;
+  left: 0;
+  top: -21px;
+  display: flex;
+  gap: 2px;
+  pointer-events: auto;
+}
+.xi-el-actions button {
+  min-width: 16px;
+  height: 16px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg1);
+  color: var(--text2);
+  border: 1px solid var(--accent2);
+  font-family: var(--font);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.xi-el-actions button:hover { color: var(--accent); }
+.xi-el-actions button:last-child:hover { color: var(--err); }
+
+.xi-el-text-edit {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  padding: 3px 5px;
+  background: var(--bg1);
+  color: var(--text);
+  border: 1px solid var(--accent);
+  font-family: var(--font);
+  font-size: 12px;
+}

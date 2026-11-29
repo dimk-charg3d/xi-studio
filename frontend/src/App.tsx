@@ -3,6 +3,8 @@ import PhotoLab from './tools/PhotoLab'
 import SlideStudio from './tools/SlideStudio'
 import GlyphEditor from './tools/GlyphEditor'
 import Toast, { type ToastFn, type ToastType } from './components/Toast'
+import { isUiMode, UI_MODE_KEY } from './tools/slideStudio/constants'
+import type { UiMode } from './tools/slideStudio/types'
 import './App.css'
 
 type Tool = 'photo' | 'slide' | 'glyph'
@@ -24,6 +26,19 @@ export default function App() {
   const [active, setActive] = useState<Tool>('photo')
   const [toasts, setToasts] = useState<ToastMessage[]>([])
   const [pendingSnippet, setPendingSnippet] = useState<PendingSnippet | null>(null)
+  const [mode, setMode] = useState<UiMode>(() => {
+    try {
+      const stored = localStorage.getItem(UI_MODE_KEY)
+      return isUiMode(stored) ? stored : 'simple'
+    } catch {
+      return 'simple'
+    }
+  })
+
+  const changeMode = useCallback((next: UiMode) => {
+    setMode(next)
+    try { localStorage.setItem(UI_MODE_KEY, next) } catch { /* storage unavailable */ }
+  }, [])
 
   const toast = useCallback<ToastFn>((text, type = 'info') => {
     const id = Date.now() + Math.random()
@@ -57,6 +72,20 @@ export default function App() {
             </button>
           ))}
         </nav>
+        <div className="topbar-mode">
+          <span className="xi-label">РЕЖИМ</span>
+          {(['simple', 'pro'] as UiMode[]).map(m => (
+            <button
+              key={m}
+              className={`topbar-mode-btn${mode === m ? ' active' : ''}`}
+              onClick={() => changeMode(m)}
+              aria-pressed={mode === m}
+              title={m === 'simple' ? 'Базовый интерфейс' : 'Все инструменты и панели'}
+            >
+              {m.toUpperCase()}
+            </button>
+          ))}
+        </div>
         <span className="topbar-right xi-label">xi-studio v0.1</span>
       </header>
 
@@ -66,7 +95,7 @@ export default function App() {
           <PhotoLab toast={toast} onInsertSnippet={insertSnippet} />
         </div>
         <div className="tool-pane" style={{ display: active === 'slide' ? 'flex' : 'none' }} aria-hidden={active !== 'slide'}>
-          <SlideStudio toast={toast} pendingSnippet={pendingSnippet} isActive={active === 'slide'} />
+          <SlideStudio toast={toast} pendingSnippet={pendingSnippet} isActive={active === 'slide'} mode={mode} />
         </div>
         <div className="tool-pane" style={{ display: active === 'glyph' ? 'flex' : 'none' }} aria-hidden={active !== 'glyph'}>
           <GlyphEditor toast={toast} />

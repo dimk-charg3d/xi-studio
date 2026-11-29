@@ -5,6 +5,7 @@ import type {
   SlideBg,
   Theme,
   ToolDef,
+  UiMode,
 } from './types'
 
 export const TOOLS: ToolDef[] = [
@@ -57,6 +58,13 @@ export const SETTING_LABELS: Record<SettingKey, string> = {
 export const BG_KINDS: BgKind[] = [
   'none', 'noise', 'particles', 'stars', 'twinkle', 'halftone', 'waves', 'orbit', 'wash',
 ]
+/** Textures — compact quick strip in OptionsBar and the ТЕКСТУРА settings group. */
+export const TEXTURE_KINDS: BgKind[] = ['noise', 'halftone', 'waves', 'orbit', 'wash']
+/** Particles — separate settings group, visually distinct from textures. */
+export const PARTICLE_KINDS: BgKind[] = ['particles', 'stars', 'twinkle']
+
+export const UI_MODE_KEY = 'xi-studio:ui-mode'
+export const isUiMode = (value: unknown): value is UiMode => value === 'simple' || value === 'pro'
 export const HEX_RE = /^#[0-9a-fA-F]{6}$/
 export const isValidHex = (value: string): boolean => HEX_RE.test(value.trim())
 
@@ -73,6 +81,7 @@ export const DEFAULT_BG: SlideBg = {
   enabled: false,
   kind: 'none',
   intensity: 0.5,
+  opacity: 1,
   seed: 0,
   color: 'accent',
 }

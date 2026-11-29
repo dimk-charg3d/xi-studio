@@ -55,8 +55,33 @@
   background: var(--bg2);
 }
 
-.topbar-right {
+/* SIMPLE / PRO switch — visibility gate only, no features are removed. */
+.topbar-mode {
+  display: flex;
+  align-items: center;
+  gap: 3px;
   margin-left: auto;
+}
+.topbar-mode .xi-label { font-size: 8px; margin-right: 2px; }
+.topbar-mode-btn {
+  font-family: var(--font);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  padding: 3px 7px;
+  background: transparent;
+  border: 1px solid var(--border2);
+  color: var(--text2);
+  cursor: pointer;
+}
+.topbar-mode-btn:hover { color: var(--text); border-color: var(--accent2); }
+.topbar-mode-btn.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: rgba(139, 156, 255, 0.12);
+}
+
+.topbar-right {
+  margin-left: 16px;
 }
 
 /* ── Tool area ── */

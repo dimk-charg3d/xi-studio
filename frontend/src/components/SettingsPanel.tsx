@@ -1,13 +1,14 @@
 import type { DeckHistory } from '../hooks/useDeckHistory'
 import {
-  BG_KINDS,
   DEFAULT_BG,
   DEFAULT_SETTINGS,
   isValidHex,
+  PARTICLE_KINDS,
   SETTING_KEYS,
   SETTING_LABELS,
+  TEXTURE_KINDS,
 } from '../tools/slideStudio/constants'
-import type { BgKind, BgColor } from '../tools/slideStudio/types'
+import type { BgColor, BgKind } from '../tools/slideStudio/types'
 
 interface SettingsPanelProps {
   history: DeckHistory
@@ -15,6 +16,13 @@ interface SettingsPanelProps {
 
 export default function SettingsPanel({ history }: SettingsPanelProps) {
   const { deck, active, activeBg, hexDrafts, settingsActions, patchBg, resetBg } = history
+  const kind = activeBg?.kind ?? DEFAULT_BG.kind
+  const textureKind = kind === 'none' || TEXTURE_KINDS.includes(kind) ? kind : ''
+  const particleKind = PARTICLE_KINDS.includes(kind) ? kind : ''
+  const intensity = activeBg?.intensity ?? DEFAULT_BG.intensity
+  const opacity = activeBg?.opacity ?? DEFAULT_BG.opacity
+  const seed = activeBg?.seed ?? DEFAULT_BG.seed
+  const color = activeBg?.color ?? DEFAULT_BG.color
   return (
     <div className="settings-panel">
       <div className="xi-section-title settings-section-title">
@@ -65,72 +73,155 @@ export default function SettingsPanel({ history }: SettingsPanelProps) {
           СБРОС
         </button>
       </div>
-      <div className="settings-effect">
-        <label className="settings-row-line">
-          <span className="xi-label">Эффект</span>
-          <input
-            type="checkbox"
-            checked={!!activeBg?.enabled}
-            onChange={e => patchBg({ enabled: e.target.checked })}
-          />
-          <span className="xi-label settings-inline-state">{activeBg?.enabled ? 'ВКЛ' : 'ВЫКЛ'}</span>
-        </label>
-        <label className="settings-row-line">
-          <span className="xi-label">Тип</span>
-          <select
-            className="xi-input opt-select"
-            value={activeBg?.kind ?? DEFAULT_BG.kind}
-            onChange={e => patchBg({ kind: e.target.value as BgKind })}
-            aria-label="Тип фонового эффекта"
-          >
-            {BG_KINDS.map(k => <option key={k} value={k}>{k}</option>)}
-          </select>
-        </label>
-        <label className="settings-row-line">
-          <span className="xi-label">Интенсивность</span>
-          <input
-            type="range"
-            className="xi-slider settings-intensity"
-            min={0}
-            max={1}
-            step={0.05}
-            value={activeBg?.intensity ?? DEFAULT_BG.intensity}
-            onChange={e => patchBg({ intensity: Number(e.target.value) })}
-            aria-label="Интенсивность фонового эффекта"
-          />
-          <span className="settings-inline-state">{(activeBg?.intensity ?? DEFAULT_BG.intensity).toFixed(2)}</span>
-        </label>
-        <div className="settings-row-line">
-          <span className="xi-label">Seed</span>
-          <input
-            type="number"
-            className="xi-input opt-input-xs"
-            min={0}
-            step={1}
-            value={activeBg?.seed ?? DEFAULT_BG.seed}
-            onChange={e => patchBg({ seed: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
-            aria-label="Seed фонового эффекта"
-          />
-          <button
-            className="xi-btn settings-random"
-            onClick={() => patchBg({ seed: Math.floor(Math.random() * 100000) })}
-            title="Случайный seed"
-          >
-            ⟳ RANDOM
-          </button>
+      <label className="settings-row-line settings-effect-toggle">
+        <span className="xi-label">Эффект</span>
+        <input
+          type="checkbox"
+          checked={!!activeBg?.enabled}
+          onChange={e => patchBg({ enabled: e.target.checked })}
+        />
+        <span className="xi-label settings-inline-state">{activeBg?.enabled ? 'ВКЛ' : 'ВЫКЛ'}</span>
+      </label>
+
+      <div className="settings-effect-group texture-group">
+        <div className="settings-group-title">ТЕКСТУРА</div>
+        <div className="settings-effect">
+          <label className="settings-row-line">
+            <span className="xi-label">Тип</span>
+            <select
+              className="xi-input opt-select"
+              value={textureKind}
+              onChange={e => patchBg({ kind: e.target.value as BgKind })}
+              aria-label="Тип текстуры"
+            >
+              {!textureKind && <option value="" disabled>не выбрано</option>}
+              <option value="none">none</option>
+              {TEXTURE_KINDS.map(k => <option key={k} value={k}>{k}</option>)}
+            </select>
+          </label>
+          <label className="settings-row-line">
+            <span className="xi-label">Интенсивность</span>
+            <input
+              type="range"
+              className="xi-slider settings-intensity"
+              min={0}
+              max={1}
+              step={0.05}
+              value={intensity}
+              onChange={e => patchBg({ intensity: Number(e.target.value) })}
+              aria-label="Интенсивность текстуры"
+            />
+            <span className="settings-inline-state">{intensity.toFixed(2)}</span>
+          </label>
+          <div className="settings-row-line">
+            <span className="xi-label">Seed</span>
+            <input
+              type="number"
+              className="xi-input opt-input-xs"
+              min={0}
+              step={1}
+              value={seed}
+              onChange={e => patchBg({ seed: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+              aria-label="Seed текстуры"
+            />
+            <button
+              className="xi-btn settings-random"
+              onClick={() => patchBg({ seed: Math.floor(Math.random() * 100000) })}
+              title="Случайный seed"
+            >
+              ⟳ RANDOM
+            </button>
+          </div>
+          <label className="settings-row-line">
+            <span className="xi-label">Цвет</span>
+            <select
+              className="xi-input opt-select"
+              value={color}
+              onChange={e => patchBg({ color: e.target.value as BgColor })}
+              aria-label="Цвет текстуры"
+            >
+              <option value="accent">accent</option>
+              <option value="fg">fg</option>
+            </select>
+          </label>
         </div>
-        <label className="settings-row-line">
-          <span className="xi-label">Цвет</span>
-          <select
-            className="xi-input opt-select"
-            value={activeBg?.color ?? DEFAULT_BG.color}
-            onChange={e => patchBg({ color: e.target.value as BgColor })}
-            aria-label="Цвет фонового эффекта"
-          >
-            <option value="accent">accent</option>
-            <option value="fg">fg</option>
-          </select>
-        </label>
+      </div>
+
+      <div className="settings-effect-group particle-group">
+        <div className="settings-group-title">ЧАСТИЦЫ</div>
+        <div className="settings-effect">
+          <label className="settings-row-line">
+            <span className="xi-label">Тип</span>
+            <select
+              className="xi-input opt-select"
+              value={particleKind}
+              onChange={e => patchBg({ kind: e.target.value as BgKind })}
+              aria-label="Тип частиц"
+            >
+              {!particleKind && <option value="" disabled>не выбрано</option>}
+              {PARTICLE_KINDS.map(k => <option key={k} value={k}>{k}</option>)}
+            </select>
+          </label>
+          <label className="settings-row-line">
+            <span className="xi-label">яркость</span>
+            <input
+              type="range"
+              className="xi-slider settings-intensity"
+              min={0}
+              max={1}
+              step={0.05}
+              value={opacity}
+              onChange={e => patchBg({ opacity: Number(e.target.value) })}
+              aria-label="Яркость частиц"
+            />
+            <span className="settings-inline-state">{opacity.toFixed(2)}</span>
+          </label>
+          <label className="settings-row-line">
+            <span className="xi-label">плотность</span>
+            <input
+              type="range"
+              className="xi-slider settings-intensity"
+              min={0}
+              max={1}
+              step={0.05}
+              value={intensity}
+              onChange={e => patchBg({ intensity: Number(e.target.value) })}
+              aria-label="Плотность частиц"
+            />
+            <span className="settings-inline-state">{intensity.toFixed(2)}</span>
+          </label>
+          <div className="settings-row-line">
+            <span className="xi-label">Seed</span>
+            <input
+              type="number"
+              className="xi-input opt-input-xs"
+              min={0}
+              step={1}
+              value={seed}
+              onChange={e => patchBg({ seed: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+              aria-label="Seed частиц"
+            />
+            <button
+              className="xi-btn settings-random"
+              onClick={() => patchBg({ seed: Math.floor(Math.random() * 100000) })}
+              title="Случайный seed"
+            >
+              ⟳ RANDOM
+            </button>
+          </div>
+          <label className="settings-row-line">
+            <span className="xi-label">Цвет</span>
+            <select
+              className="xi-input opt-select"
+              value={color}
+              onChange={e => patchBg({ color: e.target.value as BgColor })}
+              aria-label="Цвет частиц"
+            >
+              <option value="accent">accent</option>
+              <option value="fg">fg</option>
+            </select>
+          </label>
+        </div>
       </div>
       <div className="settings-hint xi-label">
         Превью и PDF обновляются автоматически. Цвета действуют на всю колоду, фон — на текущий слайд.

@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -95,6 +96,7 @@ def test_deck_settings_round_trip(isolated):
         "intensity": 0.75,
         "seed": 7,
         "color": "accent",
+        "opacity": 0.42,
     }
     created = client.post(
         "/api/decks",
@@ -155,6 +157,57 @@ def test_invalid_background_effect_returns_422(isolated):
             json={"title": "x", "slides": [{"topic": "A", "bg": bg}]},
         )
         assert r.status_code == 422, (bg, r.text)
+
+
+def _bgfx_wrapper_opacity(html: str) -> float:
+    """Прозрачность SVG-обёртки эффекта; без inline opacity она равна 1."""
+    match = re.search(r'<svg[^>]*class="a bge bgfx"[^>]*style="([^"]*)"', html)
+    assert match, "bgfx wrapper not found in preview markup"
+    found = re.search(r"(?:^|;)opacity:([0-9.]+)", match.group(1))
+    return float(found.group(1)) if found else 1.0
+
+
+def test_preview_background_opacity_lowers_effect_opacity(isolated):
+    base_bg = {
+        "enabled": True,
+        "kind": "stars",
+        "intensity": 0.5,
+        "seed": 7,
+        "color": "accent",
+    }
+
+    def preview_html(**extra):
+        response = client.post(
+            "/api/render/preview",
+            json={
+                "title": "x",
+                "slides": [
+                    {"topic": "A", "body": "{P('x')}", "bg": {**base_bg, **extra}}
+                ],
+            },
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["html"]
+
+    default_html = preview_html()
+    dim_html = preview_html(opacity=0.3)
+    assert _bgfx_wrapper_opacity(default_html) == 1.0
+    assert _bgfx_wrapper_opacity(dim_html) == pytest.approx(0.3)
+    assert _bgfx_wrapper_opacity(dim_html) < _bgfx_wrapper_opacity(default_html)
+
+
+@pytest.mark.parametrize("bad", [-0.1, 1.1])
+def test_invalid_background_opacity_returns_422(isolated, bad):
+    response = client.post(
+        "/api/render/preview",
+        json={
+            "title": "x",
+            "slides": [
+                {"topic": "A", "bg": {"enabled": True, "kind": "stars", "opacity": bad}}
+            ],
+        },
+    )
+    assert response.status_code == 422, response.text
 
 
 def test_old_deck_without_settings_loads(isolated):
@@ -474,6 +527,7 @@ def test_preview_pdf_forward_settings_parity(monkeypatch, tmp_path):
         "intensity": 0.3,
         "seed": 11,
         "color": "fg",
+        "opacity": 0.6,
     }
     payload = {
         "title": "Deck",

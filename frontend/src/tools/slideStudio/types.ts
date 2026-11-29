@@ -61,6 +61,8 @@ export interface SlideBg {
   enabled: boolean
   kind: BgKind
   intensity: number
+  /** Brightness of the background effect layer, 0..1 (defaults to 1). */
+  opacity: number
   seed: number
   color: BgColor
 }
@@ -149,10 +151,13 @@ export type InspectorTab = 'layers' | 'code' | 'archetypes' | 'snippets' | 'vari
 
 export type NextId = () => number
 
+export type UiMode = 'simple' | 'pro'
+
 export interface SlideStudioProps {
   toast: ToastFn
   pendingSnippet?: PendingSnippet | null
   isActive?: boolean
+  mode?: UiMode
 }
 
 export interface SettingsActions {

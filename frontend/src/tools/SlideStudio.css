@@ -48,6 +48,21 @@
   font-size: 9px;
   padding: 3px 6px;
 }
+.theme-night { border-left: 3px solid #07080D; }
+.theme-paper { border-left: 3px solid #F4F5F1; }
+
+/* ── Compact texture strip ── */
+.texture-strip-group { gap: 3px; }
+.texture-btn {
+  font-size: 8px;
+  padding: 3px 5px;
+  letter-spacing: 0.03em;
+}
+.texture-btn[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: rgba(139, 156, 255, 0.12);
+}
 
 /* ── Workspace ── */
 .studio-workspace {
@@ -551,6 +566,25 @@
   color: var(--err);
 }
 .settings-reset-one { font-size: 12px; }
+
+/* Effects are split into two visually distinct titled groups. */
+.settings-effect-toggle { padding: 4px 10px; }
+.settings-effect-group {
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
+.settings-group-title {
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  color: var(--text3);
+  padding: 5px 10px 2px;
+}
+.texture-group .settings-group-title { color: var(--text2); }
+.particle-group {
+  border-top: 1px dashed var(--accent2);
+  background: rgba(139, 156, 255, 0.05);
+}
+.particle-group .settings-group-title { color: var(--accent); }
 
 .settings-effect {
   display: flex;

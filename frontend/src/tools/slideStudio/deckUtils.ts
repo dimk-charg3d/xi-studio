@@ -48,6 +48,10 @@ function normalizeBg(raw: unknown): Slide['bg'] {
   const intensity = typeof src.intensity === 'number' && Number.isFinite(src.intensity)
     ? Math.min(1, Math.max(0, src.intensity))
     : DEFAULT_BG.intensity
+  // Old snapshots have no opacity — treat them as fully bright.
+  const opacity = typeof src.opacity === 'number' && Number.isFinite(src.opacity)
+    ? Math.min(1, Math.max(0, src.opacity))
+    : DEFAULT_BG.opacity
   const seed = typeof src.seed === 'number' && Number.isFinite(src.seed)
     ? Math.max(0, Math.floor(src.seed))
     : DEFAULT_BG.seed
@@ -55,6 +59,7 @@ function normalizeBg(raw: unknown): Slide['bg'] {
     enabled: !!src.enabled,
     kind: BG_KINDS.includes(src.kind as BgKind) ? src.kind as BgKind : DEFAULT_BG.kind,
     intensity,
+    opacity,
     seed,
     color: src.color === 'fg' ? 'fg' : DEFAULT_BG.color,
   }
@@ -92,8 +97,8 @@ export function normalizeDeck(raw: Partial<DeckState> | DeckRecord, nextId: Next
 }
 
 export function deckSignature(deck: DeckState): string {
-  // JSON.stringify of the full deck includes settings and per-slide bg, so
-  // color/effect edits trigger autosave just like text edits do.
+  // JSON.stringify of the full deck includes settings and per-slide bg
+  // (including bg.opacity), so every color/effect edit fires autosave.
   return JSON.stringify({ title: deck.title, settings: deck.settings, slides: deck.slides })
 }
 

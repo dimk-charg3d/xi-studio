@@ -29,7 +29,7 @@ export function useDeckRender({ deck, activeId, toast }: RenderParams) {
   const renderPreview = useCallback(async () => {
     setLoadingPreview(true)
     try {
-      const r = await fetch('/api/render/preview', {
+      const r = await fetch('/api/render/preview?annotate=1', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(deckPayload()),

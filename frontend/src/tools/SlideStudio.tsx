@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import CanvasStage from '../components/CanvasStage'
 import Inspector from '../components/Inspector'
 import OptionsBar from '../components/OptionsBar'
@@ -7,13 +7,16 @@ import ToolDock from '../components/ToolDock'
 import { useDeckHistory } from '../hooks/useDeckHistory'
 import { useDeckPersistence } from '../hooks/useDeckPersistence'
 import { useDeckRender } from '../hooks/useDeckRender'
+import { injectProbeScript, useElementEditor } from '../hooks/useElementEditor'
 import { usePresets } from '../hooks/usePresets'
 import { useStudioTools } from '../hooks/useStudioTools'
 import { useVariants } from '../hooks/useVariants'
 import type { InspectorTab, SlideStudioProps } from './slideStudio/types'
 import './SlideStudio.css'
 
-export default function SlideStudio({ toast, pendingSnippet, isActive = true }: SlideStudioProps) {
+const SIMPLE_TABS: InspectorTab[] = ['layers', 'settings']
+
+export default function SlideStudio({ toast, pendingSnippet, isActive = true, mode = 'simple' }: SlideStudioProps) {
   const history = useDeckHistory(toast)
   const {
     deck,
@@ -50,9 +53,25 @@ export default function SlideStudio({ toast, pendingSnippet, isActive = true }: 
     redo,
   })
   const presets = usePresets({ toast, updateSlide, appendLines })
+  const editor = useElementEditor({
+    isActive,
+    html: render.html,
+    body: active?.body ?? '',
+    bodyLines,
+    activeId,
+    commit,
+    stageScale: tools.stageScale,
+    toast,
+  })
+  // Local-only probe injection: backend html (and PDF/HTML export) stays clean.
+  const previewHtml = useMemo(() => injectProbeScript(render.html), [render.html])
 
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('layers')
-  const variants = useVariants({ toast, inspectorTab, nextId, commit, setActiveId })
+  // SIMPLE hides advanced tabs; keep their state so PRO restores the previous view.
+  const visibleTab: InspectorTab = mode === 'simple' && !SIMPLE_TABS.includes(inspectorTab)
+    ? 'layers'
+    : inspectorTab
+  const variants = useVariants({ toast, inspectorTab: visibleTab, nextId, commit, setActiveId })
 
   // PhotoLab → SlideStudio snippet bridge
   const lastSnippetIdRef = useRef<number | null>(null)
@@ -74,10 +93,11 @@ export default function SlideStudio({ toast, pendingSnippet, isActive = true }: 
         render={render}
         updateSlide={updateSlide}
         patchBg={patchBg}
+        mode={mode}
       />
       <div className="studio-workspace">
-        <ToolDock tool={tools.tool} onSelect={tools.quickPlaceTool} />
-        <CanvasStage tools={tools} html={render.html} />
+        {mode === 'pro' && <ToolDock tool={tools.tool} onSelect={tools.quickPlaceTool} />}
+        <CanvasStage tools={tools} html={previewHtml} editor={editor} />
         <aside className="studio-inspector xi-panel">
           <SlidesList
             slides={deck.slides}
@@ -88,7 +108,8 @@ export default function SlideStudio({ toast, pendingSnippet, isActive = true }: 
             onRemove={removeSlide}
           />
           <Inspector
-            tab={inspectorTab}
+            mode={mode}
+            tab={visibleTab}
             onTab={setInspectorTab}
             bodyLines={bodyLines}
             active={active}

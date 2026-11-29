@@ -1,7 +1,7 @@
 import type { DeckHistory } from '../hooks/useDeckHistory'
 import type { Presets } from '../hooks/usePresets'
 import type { Variants } from '../hooks/useVariants'
-import type { InspectorTab, Slide } from '../tools/slideStudio/types'
+import type { InspectorTab, Slide, UiMode } from '../tools/slideStudio/types'
 import CodePanel from './CodePanel'
 import LayersPanel from './LayersPanel'
 import PresetsPanel from './PresetsPanel'
@@ -18,6 +18,7 @@ const TABS: [InspectorTab, string][] = [
 ]
 
 interface InspectorProps {
+  mode: UiMode
   tab: InspectorTab
   onTab: (tab: InspectorTab) => void
   bodyLines: string[]
@@ -30,6 +31,7 @@ interface InspectorProps {
 }
 
 export default function Inspector({
+  mode,
   tab,
   onTab,
   bodyLines,
@@ -40,6 +42,10 @@ export default function Inspector({
   presets,
   variants,
 }: InspectorProps) {
+  const visibleTabs = mode === 'pro'
+    ? TABS
+    : TABS.filter(([id]) => id === 'layers' || id === 'settings')
+
   const updateLines = (next: string[]) => updateSlide({ body: next.join('\n') })
 
   const moveLayer = (idx: number, dir: -1 | 1) => {
@@ -62,7 +68,7 @@ export default function Inspector({
   return (
     <>
       <div className="inspector-tabs">
-        {TABS.map(([id, label]) => (
+        {visibleTabs.map(([id, label]) => (
           <button
             key={id}
             className={`insp-tab${tab === id ? ' active' : ''}`}

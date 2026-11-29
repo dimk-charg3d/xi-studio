@@ -146,6 +146,7 @@ class BackgroundEffect(BaseModel):
     intensity: float = Field(0.5, ge=0, le=1)
     seed: int = 0
     color: Literal["accent", "fg"] | None = None
+    opacity: float = Field(1.0, ge=0, le=1)
 
 
 class SlideItem(BaseModel):
@@ -353,7 +354,7 @@ class PreviewResponse(HTMLResponse):
 
 
 @app.post("/api/render/preview")
-def render_preview(req: DeckRequest):
+def render_preview(req: DeckRequest, annotate: int = 0):
     extra = _render_kwargs(req)
     if req.raw_code is not None:
         try:
@@ -368,6 +369,10 @@ def render_preview(req: DeckRequest):
         )
 
     compiled = _compiled_slides(req)
+    if annotate:
+        # Только по запросу и только для структурированных слайдов: старые
+        # мок-рендеры в тестах принимают (title, slides, font_base) без annotate.
+        extra["annotate"] = True
     html_str = render_slides_html(
         req.title, compiled, font_base="/static/fonts", **extra
     )
