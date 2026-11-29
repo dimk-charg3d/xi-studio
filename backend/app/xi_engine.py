@@ -308,6 +308,24 @@ def _deck_effects(deck: Any) -> list[str] | None:
     return effects
 
 
+def N(x: Any, y: Any, n: Any, col: str | None = None) -> str:
+    """Номер-кружок с опциональным цветом фона и авто-контрастным текстом."""
+    if not col:
+        return XI.N(x, y, n)
+    h = col.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    fg = "#0A0A10"
+    if len(h) == 6:
+        try:
+            r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+            if (0.299 * r + 0.587 * g + 0.114 * b) < 140:
+                fg = "#ECECF2"
+        except ValueError:
+            pass
+    return f'<div class="num" style="left:{x}px;top:{y}px;background:{col};color:{fg}">{n}</div>'
+
+
 def eval_namespace() -> dict[str, Any]:
     """Все публичные имена загруженного движка для eval DSL и exec(raw_code)."""
     ns: dict[str, Any] = {}
@@ -317,6 +335,7 @@ def eval_namespace() -> dict[str, Any]:
         ns[name] = value
     ns["Deck"] = Deck
     ns["NOISE"] = NOISE  # dual-signature обёртка поверх движка
+    ns["N"] = N
     ns.setdefault("background", background)  # есть и на fallback-движке
     return ns
 

@@ -21,7 +21,7 @@ function newEl(type: El['type'], x: number, y: number): El {
   if (type === 'T') return { ...base, text: 'Главный тезис', size: 56 }
   if (type === 'IMG') return { ...base, text: 'assets/earth.png', w: 480, h: 300 }
   if (type === 'ARROWS') return { ...base, text: 'M 200 500 H 800', w: 700, h: 2 }
-  return { ...base, text: '1', size: 24, w: 46, h: 46 }
+  return { ...base, text: '1', size: 24, w: 46, h: 46, color: '#8B9CFF' }
 }
 
 function newSlide(n: number): Slide {
@@ -88,7 +88,7 @@ function elToDsl(e: El): string {
     const pts = parsePath(e.text).map(p => ({ x: p.x + e.x, y: p.y + e.y }))
     return `{ARROWS([${q(pathFromPoints(pts))}], ACC)}`
   }
-  return `{N(${e.x}, ${e.y}, ${q(e.text)})}`
+  return `{N(${e.x}, ${e.y}, ${q(e.text)}, col=${q(e.color || '#8B9CFF')})}`
 }
 
 function bodyOf(s: Slide): string {
@@ -546,17 +546,19 @@ export default function App() {
               </div>
               <div className="field"><label>Текст</label><textarea value={selected.text} onChange={e => patchEl(selected.id, { text: e.target.value })} /></div>
               <div className="field"><label>Размер</label><input type="number" value={selected.size} onChange={e => patchEl(selected.id, { size: +e.target.value || 32 })} /></div>
+              {(selected.type === 'T' || selected.type === 'N') && (
+                <div className="field"><label>Цвет</label>
+                  <select value={selected.color} onChange={e => patchEl(selected.id, { color: e.target.value })}>
+                    <option value="#ECECF2">Белый</option>
+                    <option value="#0A0A10">Чёрный</option>
+                    <option value="#8B9CFF">Акцент</option>
+                    <option value="#7FE0B5">Зелёный</option>
+                  </select>
+                  <input type="color" value={selected.color} onChange={e => patchEl(selected.id, { color: e.target.value })} />
+                </div>
+              )}
               {selected.type === 'T' && (
                 <>
-                  <div className="field"><label>Цвет</label>
-                    <select value={selected.color} onChange={e => patchEl(selected.id, { color: e.target.value })}>
-                      <option value="#ECECF2">Белый</option>
-                      <option value="#0A0A10">Чёрный</option>
-                      <option value="#8B9CFF">Акцент</option>
-                      <option value="#7FE0B5">Зелёный</option>
-                    </select>
-                    <input type="color" value={selected.color} onChange={e => patchEl(selected.id, { color: e.target.value })} />
-                  </div>
                   <div className="field"><label>Рамка</label><input type="checkbox" checked={selected.frame} onChange={e => patchEl(selected.id, { frame: e.target.checked })} /></div>
                   {selected.frame && (
                     <>
