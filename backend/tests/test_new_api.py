@@ -54,7 +54,8 @@ def test_deck_crud(isolated):
     )
     assert created.status_code == 200
     deck = created.json()
-    assert set(deck) == {"id", "title", "slides", "updated_at"}
+    assert set(deck) == {"id", "title", "slides", "settings", "updated_at"}
+    assert deck["settings"] == main_module.decks_store.DEFAULT_SETTINGS
     assert deck["id"] and deck["title"] == "First"
 
     listed = client.get("/api/decks").json()
@@ -76,6 +77,112 @@ def test_deck_crud(isolated):
         ).status_code
         == 404
     )
+
+
+def test_deck_settings_round_trip(isolated):
+    settings = {
+        "accent": "#112233",
+        "accent_d": "#445566",
+        "ink": "#010203",
+        "paper": "#Fefefe",
+        "night": "#0d0e0f",
+        "deep": "#1a1b1c",
+        "fg_n": "#ABCDEF",
+    }
+    bg = {
+        "enabled": True,
+        "kind": "stars",
+        "intensity": 0.75,
+        "seed": 7,
+        "color": "accent",
+    }
+    created = client.post(
+        "/api/decks",
+        json={
+            "title": "Themed",
+            "settings": settings,
+            "slides": [{"topic": "A", "bg": bg}],
+        },
+    )
+    assert created.status_code == 200, created.text
+    deck = created.json()
+    assert set(deck) == {"id", "title", "slides", "settings", "updated_at"}
+    assert deck["settings"] == settings
+    assert deck["slides"][0]["bg"] == bg
+    listed = client.get("/api/decks").json()["decks"][0]
+    assert listed["settings"] == settings and listed["slides"] == deck["slides"]
+
+    updated_settings = {**settings, "accent": "#AABBCC"}
+    updated = client.put(
+        f"/api/decks/{deck['id']}",
+        json={"title": "Themed 2", "settings": updated_settings, "slides": []},
+    )
+    assert updated.status_code == 200, updated.text
+    listed = client.get("/api/decks").json()["decks"][0]
+    assert set(listed) == {"id", "title", "slides", "settings", "updated_at"}
+    assert listed["title"] == "Themed 2" and listed["settings"] == updated_settings
+
+    # Палитра не теряется, если в обновлении settings не прислали.
+    client.put(f"/api/decks/{deck['id']}", json={"title": "Themed 3", "slides": []})
+    listed = client.get("/api/decks").json()["decks"][0]
+    assert listed["settings"] == updated_settings
+
+
+@pytest.mark.parametrize(
+    "field", ["accent", "accent_d", "ink", "paper", "night", "deep", "fg_n"]
+)
+@pytest.mark.parametrize("bad", ["red", "#12345", "#GGGGGG", "#1234567"])
+def test_invalid_hex_settings_returns_422(isolated, field, bad):
+    settings = main_module.AppearanceSettings().model_dump()
+    settings[field] = bad
+    preview = client.post(
+        "/api/render/preview", json={"title": "x", "slides": [], "settings": settings}
+    )
+    assert preview.status_code == 422, preview.text
+    created = client.post("/api/decks", json={"title": "x", "settings": settings})
+    assert created.status_code == 422, created.text
+    raw_preview = client.post(
+        "/api/render/preview",
+        json={"title": "x", "raw_code": "d = Deck('x')", "settings": settings},
+    )
+    assert raw_preview.status_code == 422, raw_preview.text
+
+
+def test_invalid_background_effect_returns_422(isolated):
+    for bg in ({"kind": "unknown"}, {"intensity": 1.5}, {"color": "blue"}):
+        r = client.post(
+            "/api/render/preview",
+            json={"title": "x", "slides": [{"topic": "A", "bg": bg}]},
+        )
+        assert r.status_code == 422, (bg, r.text)
+
+
+def test_old_deck_without_settings_loads(isolated):
+    path = isolated / "decks.json"
+    path.write_text(
+        json.dumps(
+            {
+                "decks": [
+                    {
+                        "id": "legacy",
+                        "title": "Legacy",
+                        "slides": [{"topic": "old"}],
+                        "updated_at": "2020-01-01T00:00:00+00:00",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    decks = client.get("/api/decks").json()["decks"]
+    assert len(decks) == 1
+    assert set(decks[0]) == {"id", "title", "slides", "settings", "updated_at"}
+    assert decks[0]["settings"] == main_module.decks_store.DEFAULT_SETTINGS
+
+    updated = client.put("/api/decks/legacy", json={"title": "Legacy 2", "slides": []})
+    assert updated.status_code == 200, updated.text
+    stored = json.loads(path.read_text(encoding="utf-8"))["decks"][0]
+    assert stored["settings"] == main_module.decks_store.DEFAULT_SETTINGS
 
 
 # ── /api/variants ─────────────────────────────────────────────────────────────
@@ -323,3 +430,96 @@ def test_preview_and_pdf_share_slide_payload(monkeypatch, tmp_path):
     assert pdf.content.startswith(b"%PDF")
     assert len(captured) == 2 and captured[0] == captured[1]
     assert [s["no"] for s in captured[0]] == ["01", "02"]
+
+
+def _stub_pdf_export(monkeypatch, tmp_path):
+    shoot = tmp_path / "shoot.mjs"
+    shoot.write_text("// test stub", encoding="utf-8")
+    monkeypatch.setenv("SHOOT_MJS", str(shoot))
+
+    def fake_run(args, **kwargs):
+        Path(args[-1]).write_bytes(b"%PDF-1.4 test")
+        return type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()
+
+    monkeypatch.setattr("app.main.subprocess.run", fake_run)
+
+
+def test_preview_pdf_forward_settings_parity(monkeypatch, tmp_path):
+    calls: list[tuple[str, Any, Any]] = []
+
+    def fake_slides(title, slides, font_base="/static/fonts", settings=None):
+        calls.append(("slides", settings, [dict(s) for s in slides]))
+        return "<html>ok</html>"
+
+    def fake_raw(raw_code, font_base="/static/fonts", settings=None):
+        calls.append(("raw", settings, raw_code))
+        return "<html>ok</html>"
+
+    monkeypatch.setattr("app.main.render_slides_html", fake_slides)
+    monkeypatch.setattr("app.main.render_raw_code", fake_raw)
+    _stub_pdf_export(monkeypatch, tmp_path)
+
+    settings = {
+        "accent": "#AABBCC",
+        "accent_d": "#102030",
+        "ink": "#010203",
+        "paper": "#FEFEFE",
+        "night": "#0A0B0C",
+        "deep": "#1A1B1C",
+        "fg_n": "#DDEEFF",
+    }
+    bg = {
+        "enabled": True,
+        "kind": "noise",
+        "intensity": 0.3,
+        "seed": 11,
+        "color": "fg",
+    }
+    payload = {
+        "title": "Deck",
+        "settings": settings,
+        "slides": [{"topic": "A", "bg": bg}, {"topic": "B", "no": "99"}],
+    }
+    assert client.post("/api/render/preview", json=payload).status_code == 200
+    pdf = client.post("/api/export/pdf", json=payload)
+    assert pdf.status_code == 200, pdf.text
+    assert pdf.content.startswith(b"%PDF")
+
+    slide_calls = [c for c in calls if c[0] == "slides"]
+    assert len(slide_calls) == 2
+    assert slide_calls[0][1] == settings == slide_calls[1][1]
+    assert slide_calls[0][2] == slide_calls[1][2]
+    assert slide_calls[0][2][0]["bg"] == bg
+
+    raw_payload = {"raw_code": "d = Deck('x')", "settings": settings}
+    assert client.post("/api/render/preview", json=raw_payload).status_code == 200
+    assert client.post("/api/export/pdf", json=raw_payload).status_code == 200
+    raw_calls = [c for c in calls if c[0] == "raw"]
+    assert len(raw_calls) == 2
+    assert raw_calls[0][1] == settings == raw_calls[1][1]
+    assert raw_calls[0][2] == raw_calls[1][2] == raw_payload["raw_code"]
+
+
+def test_no_settings_kwarg_when_settings_absent(monkeypatch):
+    """Старые мок-рендеры без параметра settings продолжают работать."""
+
+    def fake_render(title, slides, font_base="/static/fonts"):
+        return "<html>ok</html>"
+
+    def fake_raw(raw_code, font_base="/static/fonts"):
+        return "<html>ok</html>"
+
+    monkeypatch.setattr("app.main.render_slides_html", fake_render)
+    monkeypatch.setattr("app.main.render_raw_code", fake_raw)
+    assert (
+        client.post(
+            "/api/render/preview", json={"title": "x", "slides": []}
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/render/preview", json={"raw_code": "d = Deck('x')"}
+        ).status_code
+        == 200
+    )

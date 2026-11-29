@@ -472,3 +472,118 @@
   text-align: center;
   text-decoration: none;
 }
+
+/* ── Deck colors & per-slide background ── */
+.bg-indicator-group { gap: 5px; }
+.bg-indicator {
+  display: inline-block;
+  min-width: 82px;
+  padding: 2px 6px;
+  border: 1px solid var(--border2);
+  color: var(--text3);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.bg-indicator.on {
+  color: var(--accent);
+  border-color: var(--accent2);
+  background: rgba(139, 156, 255, 0.08);
+}
+.bg-quick-toggle { font-size: 9px; padding: 3px 7px; }
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+.settings-section-title {
+  font-size: 9px;
+  padding: 6px 10px;
+  gap: 6px;
+}
+.settings-reset-all {
+  margin-left: auto;
+  font-size: 8px;
+  padding: 1px 6px;
+}
+
+.settings-colors {
+  display: flex;
+  flex-direction: column;
+}
+.setting-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.setting-row:hover { background: var(--bg2); }
+.setting-name {
+  width: 54px;
+  flex-shrink: 0;
+  font-size: 9px;
+  color: var(--text2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.setting-swatch {
+  width: 22px;
+  height: 20px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 1px solid var(--border2);
+  background: transparent;
+  cursor: pointer;
+}
+.setting-hex {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  padding: 2px 5px;
+  font-size: 9px;
+  text-transform: uppercase;
+}
+.setting-hex.invalid {
+  border-color: var(--err);
+  color: var(--err);
+}
+.settings-reset-one { font-size: 12px; }
+
+.settings-effect {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px;
+  gap: 6px;
+}
+.settings-row-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+}
+.settings-row-line .xi-label {
+  width: 76px;
+  flex-shrink: 0;
+  font-size: 9px;
+}
+.settings-row-line .opt-select { width: 110px; flex: 1; min-width: 0; }
+.settings-inline-state {
+  width: 36px;
+  flex-shrink: 0;
+  color: var(--accent);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.settings-intensity { flex: 1; min-width: 0; }
+.settings-random { font-size: 8px; padding: 2px 6px; white-space: nowrap; }
+.settings-hint {
+  padding: 8px 10px;
+  color: var(--text3);
+  font-size: 8px;
+  line-height: 1.5;
+  text-transform: none;
+  letter-spacing: 0;
+}

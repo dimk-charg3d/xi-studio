@@ -22,6 +22,17 @@ DEFAULT_DECKS_FILE = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "data", "decks.json")
 )
 
+# Значения по умолчанию совпадают с константами движка cool-preza (xi.py).
+DEFAULT_SETTINGS: dict[str, str] = {
+    "accent": "#8B9CFF",
+    "accent_d": "#4B55D6",
+    "ink": "#0A0A10",
+    "paper": "#F4F5F1",
+    "night": "#07080D",
+    "deep": "#15183D",
+    "fg_n": "#ECECF2",
+}
+
 _lock = threading.RLock()
 
 
@@ -32,6 +43,19 @@ def decks_path() -> str:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _with_defaults(settings: Any) -> dict[str, str]:
+    result = dict(DEFAULT_SETTINGS)
+    if isinstance(settings, dict):
+        result.update({k: v for k, v in settings.items() if k in result})
+    return result
+
+
+def _normalize(deck: dict[str, Any]) -> dict[str, Any]:
+    """Старые записи без settings читаются со значениями по умолчанию."""
+    deck["settings"] = _with_defaults(deck.get("settings"))
+    return deck
 
 
 def _read() -> list[dict[str, Any]]:
@@ -46,7 +70,7 @@ def _read() -> list[dict[str, Any]]:
     decks = data.get("decks") if isinstance(data, dict) else data
     if not isinstance(decks, list):
         return []
-    return [d for d in decks if isinstance(d, dict) and d.get("id")]
+    return [_normalize(d) for d in decks if isinstance(d, dict) and d.get("id")]
 
 
 def _write(decks: list[dict[str, Any]]) -> None:
@@ -76,12 +100,15 @@ def get_deck(deck_id: str) -> dict[str, Any] | None:
 
 
 def create_deck(
-    title: str, slides: list[dict[str, Any]] | None = None
+    title: str,
+    slides: list[dict[str, Any]] | None = None,
+    settings: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     deck = {
         "id": uuid.uuid4().hex,
         "title": title,
         "slides": slides or [],
+        "settings": _with_defaults(settings),
         "updated_at": _now(),
     }
     with _lock:
@@ -92,7 +119,10 @@ def create_deck(
 
 
 def update_deck(
-    deck_id: str, title: str, slides: list[dict[str, Any]] | None
+    deck_id: str,
+    title: str,
+    slides: list[dict[str, Any]] | None,
+    settings: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     with _lock:
         decks = _read()
@@ -100,6 +130,12 @@ def update_deck(
             if deck.get("id") == deck_id:
                 deck["title"] = title
                 deck["slides"] = slides or []
+                # Если settings не прислали, сохраняем уже сохранённую палитру.
+                deck["settings"] = (
+                    _with_defaults(settings)
+                    if settings is not None
+                    else deck["settings"]
+                )
                 deck["updated_at"] = _now()
                 _write(decks)
                 return deck

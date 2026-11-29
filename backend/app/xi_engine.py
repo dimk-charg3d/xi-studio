@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import os
+import re
 import shutil
 import sys
 import types
@@ -101,6 +102,120 @@ EXTRA_CSS = """
 .night.sec-blue .ttl>span:first-child,.night.sec-blue .ttl .box{background:#ECECF2;color:#0A0A10}
 """
 
+# Исходные hex-токены XI. check.py требует их присутствия в HTML, поэтому
+# настройки только ДОПИСЫВАют правила — исходный CSS и разметка не меняются.
+TOKEN_DEFAULTS = {
+    "accent": "#8B9CFF",
+    "accent_d": "#4B55D6",
+    "ink": "#0A0A10",
+    "paper": "#F4F5F1",
+    "night": "#07080D",
+    "deep": "#15183D",
+    "fg_n": "#ECECF2",
+}
+HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def _section_selectors() -> dict[str, str]:
+    """Все селекторы секций из EXTRA_CSS, сгруппированные по теме."""
+    groups: dict[str, list[str]] = {"night": [], "paper": [], "deep": []}
+    for line in EXTRA_CSS.splitlines():
+        if not line.strip().startswith(".") or "{" not in line:
+            continue
+        selector = line.split("{", 1)[0].strip()
+        if " " in selector:  # потомки обрабатываются отдельно (шапка секции)
+            continue
+        for part in selector.split(","):
+            part = part.strip()
+            if ".sec-" not in part:
+                continue
+            group = (
+                "night"
+                if part.startswith(".night")
+                else ("deep" if part.startswith(".deep") else "paper")
+            )
+            groups[group].append(part)
+    return {key: ",".join(parts) for key, parts in groups.items()}
+
+
+SECTION_SELECTORS = _section_selectors()
+HEAD_SELECTORS = (
+    ".night .ttl>span:first-child,.deep .ttl>span:first-child,"
+    ".night .ttl .box,.deep .ttl .box,"
+    ".night.sec-blue .ttl>span:first-child,.night.sec-blue .ttl .box"
+)
+
+
+def _validated_colors(settings: Any) -> dict[str, str]:
+    """Только известные ключи со строгим hex; всё остальное игнорируется."""
+    if settings is None:
+        return {}
+    if isinstance(settings, dict):
+        data = settings
+    elif hasattr(settings, "model_dump"):
+        data = settings.model_dump()
+    else:
+        try:
+            data = dict(settings)
+        except (TypeError, ValueError):
+            return {}
+    out: dict[str, str] = {}
+    for key, value in data.items():
+        if key not in TOKEN_DEFAULTS:
+            continue
+        if not isinstance(value, str) or HEX_RE.fullmatch(value) is None:
+            continue
+        out[key] = value
+    return out
+
+
+def settings_css(settings: dict | None) -> str:
+    """Append-only блок переопределений палитры; ``""`` если настроек нет.
+
+    Правила идут после CSS движка и EXTRA_CSS, поэтому оригинальные hex-токены
+    остаются в HTML (требование check.py). ``!important`` нужен лишь там, где
+    цвет задан инлайновым ``style`` — остальные переопределения выигрывают
+    порядком следования или обычной специфичностью CSS.
+    """
+    valid = _validated_colors(settings)
+    if not valid:
+        return ""
+    p = dict(TOKEN_DEFAULTS)
+    p.update(valid)
+    rules = [
+        f".night{{background:{p['night']}}}",
+        f".paper,.tint{{background:{p['paper']}}}",
+        f".deep{{background:{p['deep']}}}",
+        f"{SECTION_SELECTORS['night']}{{background:{p['night']}}}",
+        f"{SECTION_SELECTORS['paper']}{{background:{p['paper']}}}",
+        f"{SECTION_SELECTORS['deep']}{{background:{p['deep']}}}",
+        f".night,.deep{{color:{p['fg_n']};--fg:{p['fg_n']}}}",
+        f".paper,.tint{{color:{p['ink']};--fg:{p['ink']}}}",
+        f".pw{{background:{p['fg_n']};color:{p['ink']}}}",
+        f".pk{{background:{p['ink']};color:{p['fg_n']}}}",
+        f".pa{{background:{p['accent']};color:{p['ink']}}}",
+        f".ac{{color:{p['accent']}}}",
+        f".paper .ac,.tint .ac{{color:{p['accent_d']}}}",
+        f".num{{background:{p['accent']};color:{p['ink']}}}",
+        f"{HEAD_SELECTORS}{{background:{p['fg_n']};color:{p['ink']};border-color:{p['fg_n']}}}",
+        '[fill="#8B9CFF"]' + "{fill:" + p["accent"] + "}",
+        '[stroke="#8B9CFF"]' + "{stroke:" + p["accent"] + "}",
+        '[fill="#ECECF2"]' + "{fill:" + p["fg_n"] + "}",
+        '[stroke="#0A0A10"]' + "{stroke:" + p["ink"] + "}",
+        # инлайновые стили хелперов перебиваются только через !important
+        '[style*="text-decoration-color:#8B9CFF"]'
+        + "{text-decoration-color:"
+        + p["accent"]
+        + "!important}",
+        '[style*="fill:#ECECF2"]' + "{fill:" + p["fg_n"] + "!important}",
+        '[style*="stroke:#0A0A10"]' + "{stroke:" + p["ink"] + "!important}",
+        '[style*="border:2px solid #0A0A10"],[style*="border:2px dashed #0A0A10"]'
+        + "{border-color:"
+        + p["ink"]
+        + "!important}",
+    ]
+    return "\n".join(rules)
+
 
 def NOISE(*args: Any, **kwargs: Any) -> str:
     """Пыльца: совместимость старого NOISE(n, col) и нового NOISE(x,y,w,h,n,seed)."""
@@ -129,6 +244,71 @@ def NOISE(*args: Any, **kwargs: Any) -> str:
     return getattr(XI, "SVG")(rects)
 
 
+_BG_PARAM_KEYS = ("kind", "theme", "seed", "intensity", "color", "opacity")
+
+
+def background(*args: Any, **kwargs: Any) -> str:
+    """Фон слайда: реальная реализация в engine/xi.py (задача A).
+
+    На старом движке или до появления ``XI.background`` возвращаем пустоту —
+    рендер остаётся совместимым, а имя доступно в eval/exec DSL.
+    """
+    fn = getattr(XI, "background", None)
+    if callable(fn):
+        return fn(*args, **kwargs)
+    return ""
+
+
+def _effect_html(bg: Any, theme: str) -> str:
+    """HTML одного фонового эффекта по словарю слайда ``bg``."""
+    if not isinstance(bg, dict) or not bg:
+        return ""
+    enabled = bg.get("enabled")
+    kind = bg.get("kind") or "none"
+    if enabled is False or kind == "none":
+        return ""
+    kwargs = {key: bg[key] for key in _BG_PARAM_KEYS if key in bg}
+    kwargs["theme"] = theme
+    try:
+        return background(**kwargs) or ""
+    except Exception as exc:
+        log.warning("background effect failed: %s", exc)
+        return ""
+
+
+def _wrap_effect(html: str) -> str:
+    """Слой фона идёт сразу после <section>, до линеек и bodies."""
+    if not html:
+        return ""
+    if 'class="bge"' in html:
+        return html
+    return (
+        '<div class="bge" style="position:absolute;left:0;top:0;'
+        'width:1920px;height:1080px;overflow:hidden;pointer-events:none;z-index:0">'
+        + html
+        + "</div>"
+    )
+
+
+def _deck_effects(deck: Any) -> list[str] | None:
+    """Эффекты из Deck.BG (raw_code); без BG возвращаем None."""
+    store = getattr(deck, "BG", None)
+    if not store:
+        return None
+    effects: list[str] = []
+    for idx, slide in enumerate(getattr(deck, "S", [])):
+        theme = slide[0]
+        bg = None
+        if isinstance(store, dict):
+            bg = store.get(idx)
+            if bg is None:
+                bg = store.get(idx + 1)
+        elif isinstance(store, (list, tuple)) and idx < len(store):
+            bg = store[idx]
+        effects.append(_wrap_effect(_effect_html(bg, theme)))
+    return effects
+
+
 def eval_namespace() -> dict[str, Any]:
     """Все публичные имена загруженного движка для eval DSL и exec(raw_code)."""
     ns: dict[str, Any] = {}
@@ -138,12 +318,15 @@ def eval_namespace() -> dict[str, Any]:
         ns[name] = value
     ns["Deck"] = Deck
     ns["NOISE"] = NOISE  # dual-signature обёртка поверх движка
+    ns.setdefault("background", background)  # есть и на fallback-движке
     return ns
 
 
 # Реэкспорт на уровне модуля: from app.xi_engine import BRACKETS, ...
 for _name, _value in eval_namespace().items():
-    if _name != "NOISE":
+    # NOISE и background остаются динамическими обёртками: они обращаются к
+    # XI в момент вызова, поэтому подмены движка/тестов видны без переимпорта.
+    if _name not in ("NOISE", "background"):
         globals()[_name] = _value
 
 
@@ -166,8 +349,14 @@ def _deck_to_html(
     d: Deck,
     secs: list[str] | None = None,
     font_base: str = "/static/fonts",
+    settings: dict | None = None,
+    effects: list[str] | None = None,
 ) -> str:
-    css = CSS.replace("fonts/martian/", f"{font_base}/martian/") + EXTRA_CSS
+    css = (
+        CSS.replace("fonts/martian/", f"{font_base}/martian/")
+        + EXTRA_CSS
+        + settings_css(settings)
+    )
     sections: list[str] = []
     num = 0
     for idx, (theme, title, box, body, fan, no) in enumerate(d.S):
@@ -184,8 +373,9 @@ def _deck_to_html(
         sec = secs[idx] if secs and idx < len(secs) else ""
         sec_cls = f" sec-{sec}" if sec in SEC_NAMES else ""
         fan_html = getattr(XI, "FAN")(getattr(XI, "fg_of")(theme)) if fan else ""
+        effect = effects[idx] if effects and idx < len(effects) else ""
         sections.append(
-            f'<section class="s {theme}{sec_cls}">{getattr(XI, "rulers")()}{fan_html}{body}{t}</section>'
+            f'<section class="s {theme}{sec_cls}">{effect}{getattr(XI, "rulers")()}{fan_html}{body}{t}</section>'
         )
 
     return (
@@ -225,10 +415,14 @@ def eval_body(raw: str) -> str:
 
 
 def render_slides_html(
-    title: str, slides: list[dict], font_base: str = "/static/fonts"
+    title: str,
+    slides: list[dict],
+    font_base: str = "/static/fonts",
+    settings: dict | None = None,
 ) -> str:
     d = Deck(title)
     secs: list[str] = []
+    effects: list[str] = []
     for sl in slides:
         theme = sl.get("theme", "night")
         if theme.startswith("sec-") and theme[4:] in SEC_NAMES:
@@ -243,16 +437,29 @@ def render_slides_html(
             body = body.replace('src="assets/', 'src="/static/assets/')
         fan = bool(sl.get("fan", False))
         no = sl.get("no")
+        effects.append(_wrap_effect(_effect_html(sl.get("bg"), theme)))
         d.slide(theme, topic, sub, body, fan=fan, no=no)
         secs.append(sec)
-    return _deck_to_html(d, secs=secs, font_base=font_base)
+    return _deck_to_html(
+        d, secs=secs, font_base=font_base, settings=settings, effects=effects
+    )
 
 
-def render_raw_code(raw_code: str, font_base: str = "/static/fonts") -> str:
+def render_raw_code(
+    raw_code: str,
+    font_base: str = "/static/fonts",
+    settings: dict | None = None,
+) -> str:
     ns: dict[str, Any] = {"__builtins__": {}}
     ns.update(eval_namespace())
+    ns.setdefault("background", background)
     exec(compile(raw_code, "<raw_code>", "exec"), ns)
     deck = next((v for v in ns.values() if isinstance(v, Deck)), None)
     if deck is None:
         raise ValueError("No Deck instance created in raw_code")
-    return _deck_to_html(deck, font_base=font_base)
+    return _deck_to_html(
+        deck,
+        font_base=font_base,
+        settings=settings,
+        effects=_deck_effects(deck),
+    )

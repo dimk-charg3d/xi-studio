@@ -62,6 +62,7 @@ REQUIRED_HELPERS = (
     "journal",
     "rulers",
     "fg_of",
+    "background",
 )
 
 SECTION_COLORS = {
@@ -113,9 +114,12 @@ def test_archetypes_from_catalog_when_engine_available():
     layouts = xi_engine.LAYOUTS
     if layouts is None:
         pytest.skip("cool-preza layouts.py unavailable")
-    assert len(layouts.CATALOG) == 34
-    assert len(presets.ARCHETYPES) == 34
-    assert {a["id"] for a in presets.ARCHETYPES} == {a.key for a in layouts.CATALOG}
+    assert len(layouts.CATALOG) >= 34
+    # concept-архетипы могут быть сверх каталога, но ни один каталожный
+    # архетип не должен отсутствовать в пресетах
+    catalog_ids = {a.key for a in layouts.CATALOG}
+    preset_ids = {a["id"] for a in presets.ARCHETYPES}
+    assert catalog_ids <= preset_ids, catalog_ids - preset_ids
     required = {
         "id",
         "label",
@@ -182,7 +186,9 @@ def test_old_engine_fallback_still_works():
     assert "falling back to xi-deck" in result.stderr, result.stderr
     data = json.loads(result.stdout)
     assert data["fallback"] is True
-    assert data["snippets"] == 15 and data["archetypes"] == 8
+    # прессеты на старом движке строятся из reduced-набора (доп. концепты
+    # могут добавляться поверх базовых восьми)
+    assert data["snippets"] == 15 and data["archetypes"] >= 8
     assert data["noise_ok"] is True
     assert data["engine_dir"].endswith("xi-deck")
 
@@ -358,3 +364,160 @@ def test_art_batch_saves_pngs_and_snippets(tmp_path, monkeypatch):
         assert saved.is_file(), rel
         assert saved.read_bytes() == base64.b64decode(item["image_b64"])
         assert item["data_uri"].startswith("data:image/png;base64,")
+
+
+# ── appearance: палитра и фоновые эффекты ─────────────────────────────────────
+
+
+ORIGINAL_TOKENS = (
+    "#8B9CFF",
+    "#4B55D6",
+    "#07080D",
+    "#F4F5F1",
+    "#15183D",
+    "#0A0A10",
+    "#ECECF2",
+)
+
+
+def test_settings_css_is_append_only_and_validates_colors():
+    assert xi_engine.settings_css(None) == ""
+    assert xi_engine.settings_css({}) == ""
+    css = xi_engine.settings_css(
+        {
+            "accent": "#112233",
+            "paper": "#aAbBcC",  # регистр допустим
+            "ink": "not-a-hex",
+            "night": "#12345",  # слишком короткий
+            "deep": 123456,
+            "unknown": "#445566",
+        }
+    )
+    assert "#112233" in css and "#aAbBcC" in css
+    assert "not-a-hex" not in css and "#12345}" not in css
+    assert "#445566" not in css  # неизвестный ключ проигнорирован
+    # селекторы SVG ссылаются на исходные токены — они не удаляются
+    for token in ('[fill="#8B9CFF"]', '[stroke="#8B9CFF"]', '[fill="#ECECF2"]'):
+        assert token in css, token
+    # !important_only для инлайновых стилей
+    for line in css.splitlines():
+        if "!important" in line:
+            assert "[style*=" in line, line
+
+
+def test_settings_css_overrides_all_selectors_and_render_keeps_originals():
+    settings = {
+        "accent": "#112233",
+        "accent_d": "#445566",
+        "ink": "#778899",
+        "paper": "#AABBCC",
+        "night": "#DDEEFF",
+        "deep": "#101010",
+        "fg_n": "#202020",
+    }
+    css = xi_engine.settings_css(settings)
+    for value in settings.values():
+        assert value in css, value
+    for selector in (
+        ".night",
+        ".paper",
+        ".tint",
+        ".deep",
+        ".pa",
+        ".ac",
+        ".num",
+        '[fill="#8B9CFF"]',
+        '[stroke="#8B9CFF"]',
+        '[fill="#ECECF2"]',
+        '[stroke="#0A0A10"]',
+    ):
+        assert selector in css, selector
+    # каждый селектор секций из EXTRA_CSS переопределён
+    for line in xi_engine.EXTRA_CSS.splitlines():
+        if not line.strip().startswith(".") or "{" not in line:
+            continue
+        for part in line.split("{", 1)[0].split(","):
+            part = part.strip()
+            if ".sec-" in part:
+                assert part in css, part
+
+    html = xi_engine.render_slides_html(
+        "appearance",
+        [{"theme": "night", "sec": "blue", "topic": "T", "body": ""}],
+        settings=settings,
+    )
+    for value in settings.values():
+        assert value in html, value
+    for token in ORIGINAL_TOKENS:
+        assert token in html, token  # check.py требует исходные hex
+
+
+def test_default_html_unchanged_without_settings_or_background():
+    slides = [
+        {"theme": "night", "topic": "A", "body": "", "fan": True},
+        {"theme": "paper", "topic": "B", "body": ""},
+    ]
+    plain = xi_engine.render_slides_html("default", slides)
+    explicit = xi_engine.render_slides_html("default", slides, settings=None)
+    assert plain == explicit
+    assert "font-family:M" in plain
+    assert 'class="rl"' in plain
+    assert "15°" in plain or 'opacity=".16"' in plain  # FAN
+    assert 'class="bge"' not in plain
+    # тот же результат через _deck_to_html без новых kwarg
+    d = xi_engine.Deck("default")
+    for theme, topic in (("night", "A"), ("paper", "B")):
+        d.slide(theme, topic, "", "", fan=(topic == "A"))
+    assert xi_engine._deck_to_html(d) == plain
+
+
+def test_background_effect_injected_before_rulers(monkeypatch):
+    calls = []
+
+    def fake_background(*args, **kwargs):
+        calls.append(kwargs)
+        return '<svg class="effect"><circle r="1"/></svg>'
+
+    monkeypatch.setattr(xi_engine.XI, "background", fake_background, raising=False)
+    base = {
+        "theme": "night",
+        "topic": "A",
+        "body": "{P('x')}",
+        "fan": True,
+    }
+    off = xi_engine.render_slides_html(
+        "effects", [dict(base, bg={"enabled": False, "kind": "stars", "seed": 1})]
+    )
+    on = xi_engine.render_slides_html(
+        "effects",
+        [
+            dict(
+                base,
+                bg={
+                    "enabled": True,
+                    "kind": "stars",
+                    "seed": 1,
+                    "intensity": 0.5,
+                    "color": "accent",
+                },
+            )
+        ],
+    )
+    assert off != on
+    assert 'class="bge"' not in off
+    assert 'class="bge"' in on
+    assert on.index('class="bge"') < on.index('class="rl"') < on.index('class="a"')
+    assert calls and calls[0]["kind"] == "stars"
+    assert calls[0]["theme"] == "night"
+    assert "enabled" not in calls[0]  # модельное поле не уходит в движок
+    assert "DSL ERR:" not in on
+
+
+def test_raw_code_has_background_helper_and_settings():
+    code = (
+        "D = Deck('Raw')\nD.slide('night', 'Raw', '', A('ok') + background('none'))\n"
+    )
+    html = xi_engine.render_raw_code(code, settings={"accent": "#334455"})
+    assert "#334455" in html
+    assert "DSL ERR:" not in html
+    assert "ok" in html

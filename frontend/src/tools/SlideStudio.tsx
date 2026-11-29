@@ -70,6 +70,31 @@ const TOOLS: ToolDef[] = [
   { id: 'NOISE',      icon: '░', label: 'Пыльца',      hotkey: 'X', hint: 'Добавляет фоновый шум NOISE(...)' },
 ]
 
+type SettingKey = 'accent' | 'accent_d' | 'ink' | 'paper' | 'night' | 'deep' | 'fg_n'
+
+type DeckSettings = Record<SettingKey, string>
+
+type BgKind =
+  | 'none'
+  | 'noise'
+  | 'particles'
+  | 'stars'
+  | 'twinkle'
+  | 'halftone'
+  | 'waves'
+  | 'orbit'
+  | 'wash'
+
+type BgColor = 'accent' | 'fg'
+
+interface SlideBg {
+  enabled: boolean
+  kind: BgKind
+  intensity: number
+  seed: number
+  color: BgColor
+}
+
 interface Slide {
   id: number
   theme: Theme
@@ -78,6 +103,7 @@ interface Slide {
   body: string
   sec: string
   fan: boolean
+  bg: SlideBg | null
 }
 
 interface ApiSlide {
@@ -87,11 +113,13 @@ interface ApiSlide {
   body: string
   sec: string
   fan: boolean
+  bg?: SlideBg | null
   no?: string | null
 }
 
 interface DeckState {
   title: string
+  settings: DeckSettings
   slides: Slide[]
 }
 
@@ -147,7 +175,7 @@ type HistoryAction =
   | { type: 'redo' }
   | { type: 'replace'; next: DeckState }
 
-type InspectorTab = 'layers' | 'code' | 'archetypes' | 'snippets' | 'variants'
+type InspectorTab = 'layers' | 'code' | 'archetypes' | 'snippets' | 'variants' | 'settings'
 
 type NextId = () => number
 
@@ -171,6 +199,62 @@ const AUTOSAVE_DELAY = 800
 const STORAGE_META = 'xi-studio:deck:active'
 const storageKey = (id: string | null) => `xi-studio:deck:${id ?? 'draft'}`
 
+const SETTING_KEYS: SettingKey[] = ['accent', 'accent_d', 'ink', 'paper', 'night', 'deep', 'fg_n']
+const SETTING_LABELS: Record<SettingKey, string> = {
+  accent: 'accent',
+  accent_d: 'accent_d',
+  ink: 'ink',
+  paper: 'paper',
+  night: 'night',
+  deep: 'deep',
+  fg_n: 'fg_n',
+}
+const BG_KINDS: BgKind[] = [
+  'none', 'noise', 'particles', 'stars', 'twinkle', 'halftone', 'waves', 'orbit', 'wash',
+]
+const HEX_RE = /^#[0-9a-fA-F]{6}$/
+
+const DEFAULT_SETTINGS: DeckSettings = {
+  accent: '#8B9CFF',
+  accent_d: '#4B55D6',
+  ink: '#0A0A10',
+  paper: '#F4F5F1',
+  night: '#07080D',
+  deep: '#15183D',
+  fg_n: '#ECECF2',
+}
+const DEFAULT_BG: SlideBg = { enabled: false, kind: 'none', intensity: 0.5, seed: 0, color: 'accent' }
+
+const isValidHex = (value: string): boolean => HEX_RE.test(value.trim())
+
+function normalizeSettings(raw: unknown): DeckSettings {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const next = { ...DEFAULT_SETTINGS }
+  for (const key of SETTING_KEYS) {
+    const value = src[key]
+    if (typeof value === 'string' && isValidHex(value)) next[key] = value.trim().toUpperCase()
+  }
+  return next
+}
+
+function normalizeBg(raw: unknown): SlideBg | null {
+  if (!raw || typeof raw !== 'object') return null
+  const src = raw as Partial<SlideBg>
+  const intensity = typeof src.intensity === 'number' && Number.isFinite(src.intensity)
+    ? Math.min(1, Math.max(0, src.intensity))
+    : DEFAULT_BG.intensity
+  const seed = typeof src.seed === 'number' && Number.isFinite(src.seed)
+    ? Math.max(0, Math.floor(src.seed))
+    : DEFAULT_BG.seed
+  return {
+    enabled: !!src.enabled,
+    kind: BG_KINDS.includes(src.kind as BgKind) ? src.kind as BgKind : DEFAULT_BG.kind,
+    intensity,
+    seed,
+    color: src.color === 'fg' ? 'fg' : DEFAULT_BG.color,
+  }
+}
+
 const newSlide = (id: number): Slide => ({
   id,
   theme: 'night',
@@ -179,6 +263,13 @@ const newSlide = (id: number): Slide => ({
   body: "{P('ключевое', 'pa', 32, 140, 200)}\n{GB('Главный вывод слайда одной строкой.')}",
   sec: '',
   fan: false,
+  bg: null,
+})
+
+const newDeck = (id: number): DeckState => ({
+  title: 'XI Deck',
+  settings: { ...DEFAULT_SETTINGS },
+  slides: [newSlide(id)],
 })
 
 function parseLayerLabel(line: string): { tag: string; summary: string } {
@@ -229,7 +320,9 @@ function historyReducer(state: HistoryState, action: HistoryAction): HistoryStat
 function toApiSlides(slides: Slide[]): ApiSlide[] {
   // `no` is intentionally not sent: the backend numbers every slide identically
   // for preview and PDF export.
-  return slides.map(({ theme, topic, sub, body, sec, fan }) => ({ theme, topic, sub, body, sec, fan }))
+  return slides.map(({ theme, topic, sub, body, sec, fan, bg }) => ({
+    theme, topic, sub, body, sec, fan, bg,
+  }))
 }
 
 function fromApiSlide(raw: ApiSlide, nextId: NextId): Slide {
@@ -241,6 +334,7 @@ function fromApiSlide(raw: ApiSlide, nextId: NextId): Slide {
     body: raw.body ?? '',
     sec: raw.sec ?? '',
     fan: !!raw.fan,
+    bg: normalizeBg(raw.bg),
   }
 }
 
@@ -249,12 +343,24 @@ function normalizeDeck(raw: Partial<DeckState> | DeckRecord, nextId: NextId): De
   const slides = rawSlides.map(s => fromApiSlide(s as ApiSlide, nextId))
   return {
     title: typeof raw.title === 'string' && raw.title ? raw.title : 'XI Deck',
+    settings: normalizeSettings((raw as { settings?: unknown }).settings),
     slides: slides.length ? slides : [newSlide(nextId())],
   }
 }
 
+// Single source of truth for preview, PDF and autosave payloads.
+function buildDeckPayload(deck: DeckState) {
+  return {
+    title: deck.title,
+    settings: deck.settings,
+    slides: toApiSlides(deck.slides),
+  }
+}
+
 function deckSignature(deck: DeckState): string {
-  return JSON.stringify(deck)
+  // JSON.stringify of the full deck includes settings and per-slide bg, so
+  // color/effect edits trigger autosave just like text edits do.
+  return JSON.stringify({ title: deck.title, settings: deck.settings, slides: deck.slides })
 }
 
 // The preview response contains the whole deck. Pick the active <section> so
@@ -276,7 +382,7 @@ export default function SlideStudio({ toast, pendingSnippet, isActive = true }: 
   const nextId: NextId = () => idRef.current++
   const lastSavedRef = useRef<string>('')
   const [history, dispatch] = useReducer(historyReducer, null, () => {
-    const initial = { title: 'XI Deck', slides: [newSlide(nextId())] }
+    const initial = newDeck(nextId())
     // A fresh, untouched deck is already "saved" — no POST on first mount.
     lastSavedRef.current = deckSignature(initial)
     return { past: [], present: initial, future: [], lastKey: null, lastAt: 0 }
@@ -303,6 +409,8 @@ export default function SlideStudio({ toast, pendingSnippet, isActive = true }: 
   const [exportLoading, setExportLoading] = useState(false)
   const [autoPreview, setAutoPreview] = useState(true)
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('layers')
+  // Unsigned/invalid text typed into a hex field stays local until validated.
+  const [hexDrafts, setHexDrafts] = useState<Partial<Record<SettingKey, string>>>({})
 
   // Photoshop-like active tool & options
   const [tool, setTool] = useState<ToolId>('cursor')
@@ -416,7 +524,7 @@ export default function SlideStudio({ toast, pendingSnippet, isActive = true }: 
     const signature = deckSignature(deck)
     if (signature === lastSavedRef.current) return
     const timer = setTimeout(async () => {
-      const payload = { title: deck.title, slides: toApiSlides(deck.slides) }
+      const payload = buildDeckPayload(deck)
       const dirtyAt = localDirtyAtRef.current ?? new Date().toISOString()
       let savedId = deckId
       let savedAt = serverUpdatedAt
@@ -530,6 +638,57 @@ export default function SlideStudio({ toast, pendingSnippet, isActive = true }: 
     }), key)
   }, [commit, activeId])
 
+  const activeBg = active?.bg ?? null
+
+  const patchBg = useCallback((patch: Partial<SlideBg>) => {
+    updateSlide({ bg: { ...DEFAULT_BG, ...(active?.bg ?? DEFAULT_BG), ...patch } })
+  }, [updateSlide, active])
+
+  const resetBg = useCallback(() => updateSlide({ bg: null }), [updateSlide])
+
+  const clearHexDraft = useCallback((key: SettingKey) => {
+    setHexDrafts(prev => {
+      if (prev[key] == null) return prev
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }, [])
+
+  const updateSetting = useCallback((key: SettingKey, value: string) => {
+    if (!isValidHex(value)) {
+      toast(`Неверный hex для ${key}: «${value}» — нужен формат #RRGGBB`, 'error')
+      return
+    }
+    const hex = value.trim().toUpperCase()
+    commit(d => d.settings[key] === hex
+      ? d
+      : { ...d, settings: { ...d.settings, [key]: hex } }, `setting-${key}`)
+  }, [commit, toast])
+
+  const onHexDraftChange = (key: SettingKey, value: string) => {
+    setHexDrafts(prev => ({ ...prev, [key]: value }))
+    if (isValidHex(value)) updateSetting(key, value)
+  }
+
+  const onHexDraftBlur = (key: SettingKey) => {
+    const draft = hexDrafts[key]
+    if (draft != null && !isValidHex(draft)) {
+      toast(`Неверный hex для ${key}: «${draft}» — нужен формат #RRGGBB`, 'error')
+    }
+    clearHexDraft(key)
+  }
+
+  const resetSetting = (key: SettingKey) => {
+    clearHexDraft(key)
+    commit(d => ({ ...d, settings: { ...d.settings, [key]: DEFAULT_SETTINGS[key] } }), `setting-${key}`)
+  }
+
+  const resetAllSettings = () => {
+    setHexDrafts({})
+    commit(d => ({ ...d, settings: { ...DEFAULT_SETTINGS } }))
+  }
+
   const addSlide = () => {
     const s = newSlide(nextId())
     commit(d => ({ ...d, slides: [...d.slides, s] }))
@@ -566,10 +725,7 @@ export default function SlideStudio({ toast, pendingSnippet, isActive = true }: 
     toast('Сниппет вставлен в активный слайд', 'success')
   }, [pendingSnippet, appendLines, toast])
 
-  const deckPayload = useCallback(() => ({
-    title: deck.title,
-    slides: toApiSlides(deck.slides),
-  }), [deck])
+  const deckPayload = useCallback(() => buildDeckPayload(deck), [deck])
 
   const renderPreview = useCallback(async () => {
     setLoadingPreview(true)
@@ -862,6 +1018,7 @@ export default function SlideStudio({ toast, pendingSnippet, isActive = true }: 
           body: String(it.body ?? ''),
           sec: String(it.sec ?? ''),
           fan: !!it.fan,
+          bg: null,
         },
       }))
       // /api/generate does not write index.json, so keep the results in memory only.
@@ -943,6 +1100,31 @@ export default function SlideStudio({ toast, pendingSnippet, isActive = true }: 
             <option value="">нет</option>
             {SECTIONS.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
+        </div>
+
+        <div className="opt-sep" />
+
+        {/* Compact per-slide background effect indicator + quick toggle */}
+        <div className="opt-group bg-indicator-group">
+          <span className="xi-label">BG</span>
+          <span
+            className={`bg-indicator${activeBg?.enabled ? ' on' : ''}`}
+            title={activeBg?.enabled
+              ? `Фон: ${activeBg.kind} · интенсивность ${activeBg.intensity.toFixed(2)} · seed ${activeBg.seed} · ${activeBg.color}`
+              : 'Фоновый эффект выключен'}
+          >
+            {activeBg?.enabled
+              ? `${activeBg.kind} ${activeBg.intensity.toFixed(2)} #${activeBg.seed}`
+              : 'OFF'}
+          </span>
+          <button
+            className={`xi-btn bg-quick-toggle${activeBg?.enabled ? ' primary' : ''}`}
+            onClick={() => patchBg({ enabled: !activeBg?.enabled })}
+            aria-pressed={!!activeBg?.enabled}
+            title="Включить / выключить фоновый эффект текущего слайда"
+          >
+            {activeBg?.enabled ? 'ВЫКЛ' : 'ВКЛ'}
+          </button>
         </div>
 
         <div className="opt-sep" />
@@ -1175,6 +1357,7 @@ export default function SlideStudio({ toast, pendingSnippet, isActive = true }: 
               ['archetypes', 'АРХЕ'],
               ['snippets', 'СНИП'],
               ['variants', 'ВАРИАНТЫ'],
+              ['settings', 'ОФОРМЛ'],
             ] as [InspectorTab, string][]).map(([id, label]) => (
               <button
                 key={id}
@@ -1354,6 +1537,129 @@ export default function SlideStudio({ toast, pendingSnippet, isActive = true }: 
                     ))}
                   </div>
                 )}
+              </div>
+            )}
+
+            {inspectorTab === 'settings' && (
+              <div className="settings-panel">
+                <div className="xi-section-title settings-section-title">
+                  ЦВЕТА КОЛОДЫ
+                  <button className="xi-btn settings-reset-all" onClick={resetAllSettings} title="Вернуть все 7 цветов к значениям по умолчанию">
+                    СБРОС ВСЕХ
+                  </button>
+                </div>
+                <div className="settings-colors">
+                  {SETTING_KEYS.map(key => {
+                    const draft = hexDrafts[key]
+                    const value = draft ?? deck.settings[key]
+                    return (
+                      <div className="setting-row" key={key}>
+                        <span className="setting-name" title={key}>{SETTING_LABELS[key]}</span>
+                        <input
+                          type="color"
+                          className="setting-swatch"
+                          value={(isValidHex(value) ? value : DEFAULT_SETTINGS[key]).toLowerCase()}
+                          onChange={e => { clearHexDraft(key); updateSetting(key, e.target.value) }}
+                          aria-label={`Цвет ${key}`}
+                        />
+                        <input
+                          type="text"
+                          className={`xi-input setting-hex${draft != null && !isValidHex(draft) ? ' invalid' : ''}`}
+                          value={value}
+                          onChange={e => onHexDraftChange(key, e.target.value)}
+                          onBlur={() => onHexDraftBlur(key)}
+                          onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                          spellCheck={false}
+                          aria-label={`Hex ${key}`}
+                        />
+                        <button
+                          className="layer-act settings-reset-one"
+                          onClick={() => resetSetting(key)}
+                          title={`Сбросить ${key} → ${DEFAULT_SETTINGS[key]}`}
+                        >
+                          ↺
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+
+                <div className="xi-section-title settings-section-title">
+                  ФОН СЛАЙДА {active ? `#${deck.slides.findIndex(s => s.id === active.id) + 1}` : ''}
+                  <button className="xi-btn settings-reset-all" onClick={resetBg} title="Убрать эффект фона текущего слайда">
+                    СБРОС
+                  </button>
+                </div>
+                <div className="settings-effect">
+                  <label className="settings-row-line">
+                    <span className="xi-label">Эффект</span>
+                    <input
+                      type="checkbox"
+                      checked={!!activeBg?.enabled}
+                      onChange={e => patchBg({ enabled: e.target.checked })}
+                    />
+                    <span className="xi-label settings-inline-state">{activeBg?.enabled ? 'ВКЛ' : 'ВЫКЛ'}</span>
+                  </label>
+                  <label className="settings-row-line">
+                    <span className="xi-label">Тип</span>
+                    <select
+                      className="xi-input opt-select"
+                      value={activeBg?.kind ?? DEFAULT_BG.kind}
+                      onChange={e => patchBg({ kind: e.target.value as BgKind })}
+                      aria-label="Тип фонового эффекта"
+                    >
+                      {BG_KINDS.map(k => <option key={k} value={k}>{k}</option>)}
+                    </select>
+                  </label>
+                  <label className="settings-row-line">
+                    <span className="xi-label">Интенсивность</span>
+                    <input
+                      type="range"
+                      className="xi-slider settings-intensity"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={activeBg?.intensity ?? DEFAULT_BG.intensity}
+                      onChange={e => patchBg({ intensity: Number(e.target.value) })}
+                      aria-label="Интенсивность фонового эффекта"
+                    />
+                    <span className="settings-inline-state">{(activeBg?.intensity ?? DEFAULT_BG.intensity).toFixed(2)}</span>
+                  </label>
+                  <div className="settings-row-line">
+                    <span className="xi-label">Seed</span>
+                    <input
+                      type="number"
+                      className="xi-input opt-input-xs"
+                      min={0}
+                      step={1}
+                      value={activeBg?.seed ?? DEFAULT_BG.seed}
+                      onChange={e => patchBg({ seed: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+                      aria-label="Seed фонового эффекта"
+                    />
+                    <button
+                      className="xi-btn settings-random"
+                      onClick={() => patchBg({ seed: Math.floor(Math.random() * 100000) })}
+                      title="Случайный seed"
+                    >
+                      ⟳ RANDOM
+                    </button>
+                  </div>
+                  <label className="settings-row-line">
+                    <span className="xi-label">Цвет</span>
+                    <select
+                      className="xi-input opt-select"
+                      value={activeBg?.color ?? DEFAULT_BG.color}
+                      onChange={e => patchBg({ color: e.target.value as BgColor })}
+                      aria-label="Цвет фонового эффекта"
+                    >
+                      <option value="accent">accent</option>
+                      <option value="fg">fg</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="settings-hint xi-label">
+                  Превью и PDF обновляются автоматически. Цвета действуют на всю колоду, фон — на текущий слайд.
+                </div>
               </div>
             )}
           </div>

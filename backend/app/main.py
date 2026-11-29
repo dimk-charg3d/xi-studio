@@ -11,13 +11,13 @@ import subprocess
 import tempfile
 import threading
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 try:
@@ -116,6 +116,38 @@ def _manifest_add(entry: dict[str, Any]) -> None:
                 os.unlink(tmp)
 
 
+_HEX = r"^#[0-9A-Fa-f]{6}$"
+_DEFAULT_SETTINGS = decks_store.DEFAULT_SETTINGS
+
+
+class AppearanceSettings(BaseModel):
+    accent: str = Field(_DEFAULT_SETTINGS["accent"], pattern=_HEX)
+    accent_d: str = Field(_DEFAULT_SETTINGS["accent_d"], pattern=_HEX)
+    ink: str = Field(_DEFAULT_SETTINGS["ink"], pattern=_HEX)
+    paper: str = Field(_DEFAULT_SETTINGS["paper"], pattern=_HEX)
+    night: str = Field(_DEFAULT_SETTINGS["night"], pattern=_HEX)
+    deep: str = Field(_DEFAULT_SETTINGS["deep"], pattern=_HEX)
+    fg_n: str = Field(_DEFAULT_SETTINGS["fg_n"], pattern=_HEX)
+
+
+class BackgroundEffect(BaseModel):
+    enabled: bool = False
+    kind: Literal[
+        "none",
+        "noise",
+        "particles",
+        "stars",
+        "twinkle",
+        "halftone",
+        "waves",
+        "orbit",
+        "wash",
+    ] = "none"
+    intensity: float = Field(0.5, ge=0, le=1)
+    seed: int = 0
+    color: Literal["accent", "fg"] | None = None
+
+
 class SlideItem(BaseModel):
     theme: str = "night"
     topic: str = ""
@@ -124,6 +156,7 @@ class SlideItem(BaseModel):
     sec: str = ""
     fan: bool = False
     no: str | None = None
+    bg: BackgroundEffect | None = None
 
 
 class DeckRequest(BaseModel):
@@ -131,16 +164,30 @@ class DeckRequest(BaseModel):
     theme: str | None = None
     slides: list[SlideItem] | None = None
     raw_code: str | None = None
+    settings: AppearanceSettings | None = None
 
 
 class DeckCreateRequest(BaseModel):
     title: str = "XI Presentation"
     slides: list[SlideItem] | None = None
+    settings: AppearanceSettings | None = None
 
 
 class DeckUpdateRequest(BaseModel):
     title: str
     slides: list[SlideItem] | None = None
+    settings: AppearanceSettings | None = None
+
+
+def _render_kwargs(req: DeckRequest) -> dict[str, Any]:
+    """Settings go to the engine only when explicitly supplied.
+
+    Keeping the kwarg absent otherwise preserves monkeypatched render stubs
+    that only accept (title, slides, font_base).
+    """
+    if req.settings is None:
+        return {}
+    return {"settings": req.settings.model_dump()}
 
 
 class GenerateRequest(BaseModel):
@@ -307,9 +354,10 @@ class PreviewResponse(HTMLResponse):
 
 @app.post("/api/render/preview")
 def render_preview(req: DeckRequest):
+    extra = _render_kwargs(req)
     if req.raw_code is not None:
         try:
-            html_str = render_raw_code(req.raw_code, font_base="/static/fonts")
+            html_str = render_raw_code(req.raw_code, font_base="/static/fonts", **extra)
         except Exception as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         return {"html": html_str}
@@ -320,7 +368,9 @@ def render_preview(req: DeckRequest):
         )
 
     compiled = _compiled_slides(req)
-    html_str = render_slides_html(req.title, compiled, font_base="/static/fonts")
+    html_str = render_slides_html(
+        req.title, compiled, font_base="/static/fonts", **extra
+    )
     return {"html": html_str}
 
 
@@ -368,15 +418,16 @@ def export_pdf(req: DeckRequest):
         )
     tmpdir = tempfile.mkdtemp(prefix="xi_studio_")
     try:
+        extra = _render_kwargs(req)
         if req.raw_code is not None:
             try:
-                html_str = render_raw_code(req.raw_code, font_base="fonts")
+                html_str = render_raw_code(req.raw_code, font_base="fonts", **extra)
             except Exception as exc:
                 raise HTTPException(status_code=422, detail=str(exc))
         elif req.slides is not None:
             # тот же payload, что и в /api/render/preview (без расхождения номеров)
             html_str = render_slides_html(
-                req.title, _compiled_slides(req), font_base="fonts"
+                req.title, _compiled_slides(req), font_base="fonts", **extra
             )
         else:
             raise HTTPException(
@@ -434,15 +485,20 @@ def decks_list():
 
 @app.post("/api/decks")
 def decks_create(req: DeckCreateRequest):
+    settings = req.settings.model_dump() if req.settings is not None else None
     return decks_store.create_deck(
-        req.title, [sl.model_dump() for sl in req.slides or []]
+        req.title, [sl.model_dump() for sl in req.slides or []], settings=settings
     )
 
 
 @app.put("/api/decks/{deck_id}")
 def decks_update(deck_id: str, req: DeckUpdateRequest):
+    settings = req.settings.model_dump() if req.settings is not None else None
     deck = decks_store.update_deck(
-        deck_id, req.title, [sl.model_dump() for sl in req.slides or []]
+        deck_id,
+        req.title,
+        [sl.model_dump() for sl in req.slides or []],
+        settings=settings,
     )
     if deck is None:
         raise HTTPException(status_code=404, detail="deck not found")
