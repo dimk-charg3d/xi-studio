@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'N'
-type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
+type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
 type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg'; cell: number }
 type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; gb?: string; elements: El[]; bg: Bg }
 type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
@@ -83,7 +83,10 @@ function elToDsl(e: El): string {
     }
     return `{T(${e.x}, ${e.y}, ${q(e.text)}, ${e.size}, extra='${css}', cls="w")}`
   }
-  if (e.type === 'IMG') return `{IMG(${q(e.text)}, ${e.x}, ${e.y}, w=${e.w}, h=${e.h})}`
+  if (e.type === 'IMG') {
+    const op = e.opacity != null && e.opacity < 1 ? `, extra='opacity:${e.opacity}'` : ''
+    return `{IMG(${q(e.text)}, ${e.x}, ${e.y}, w=${e.w}, h=${e.h}${op})}`
+  }
   if (e.type === 'ARROWS') {
     const branches = parseBranches(e.text).map(pts => pts.map(p => ({ x: p.x + e.x, y: p.y + e.y })))
     const list = branches.map(pts => q(pathFromPoints(pts))).join(', ')
@@ -196,8 +199,8 @@ export default function App() {
   const [artBusy, setArtBusy] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
-  type Prov = { id: string; x: number; y: number; kind?: 'move' | 'vertex'; branches?: Pt[][] }
-  const dragRef = useRef<{ id: string; sx: number; sy: number; x: number; y: number; moved: boolean; kind: 'move' | 'vertex'; branchIdx: number; index: number; branches: Pt[][] } | null>(null)
+  type Prov = { id: string; x: number; y: number; w?: number; h?: number; kind?: 'move' | 'vertex' | 'resize'; branches?: Pt[][] }
+  const dragRef = useRef<{ id: string; sx: number; sy: number; x: number; y: number; w: number; h: number; moved: boolean; kind: 'move' | 'vertex' | 'resize'; branchIdx: number; index: number; branches: Pt[][] } | null>(null)
   const provRef = useRef<Prov | null>(null)
   const [prov, setProv] = useState<Prov | null>(null)
 
@@ -236,6 +239,22 @@ export default function App() {
     if (!active) return
     commit({ ...deck, slides: deck.slides.map(s => s.id === active.id
       ? { ...s, elements: s.elements.map(e => e.id === id ? { ...e, ...patch } : e) } : s) })
+  }
+  const moveElLayer = (id: string, mode: 'back' | 'down' | 'up' | 'front') => {
+    if (!active) return
+    commit({
+      ...deck,
+      slides: deck.slides.map(s => {
+        if (s.id !== active.id) return s
+        const idx = s.elements.findIndex(e => e.id === id)
+        if (idx < 0) return s
+        const next = s.elements.slice()
+        const [item] = next.splice(idx, 1)
+        const target = mode === 'back' ? 0 : mode === 'front' ? next.length : mode === 'down' ? Math.max(0, idx - 1) : Math.min(next.length, idx + 1)
+        next.splice(target, 0, item)
+        return { ...s, elements: next }
+      }),
+    })
   }
   const patchBg = (patch: Partial<Bg>) => {
     if (!active) return
@@ -334,6 +353,11 @@ export default function App() {
           bi === d.branchIdx ? br.map((pt, pi) => (pi === d.index ? { x: rx, y: ry } : pt)) : br
         )
         provRef.current = { id: d.id, x: d.x, y: d.y, kind: 'vertex', branches: nextBranches }
+      } else if (d.kind === 'resize') {
+        const nw = Math.max(24, Math.round(d.w + dx))
+        const ratio = d.h / Math.max(1, d.w)
+        const nh = e.shiftKey ? Math.max(24, Math.round(d.h + dy)) : Math.max(24, Math.round(nw * ratio))
+        provRef.current = { id: d.id, x: d.x, y: d.y, w: nw, h: nh, kind: 'resize' }
       } else {
         provRef.current = {
           id: d.id,
@@ -353,6 +377,7 @@ export default function App() {
       setProv(null)
       if (!d.moved || !p) return
       if (d.kind === 'vertex' && p.branches) patchEl(d.id, { text: branchesToText(p.branches) })
+      else if (d.kind === 'resize' && p.w != null && p.h != null) patchEl(d.id, { w: p.w, h: p.h })
       else patchEl(d.id, { x: p.x, y: p.y })
     }
     window.addEventListener('pointermove', move)
@@ -424,12 +449,12 @@ export default function App() {
     const r = stageRef.current.getBoundingClientRect()
     setCursor({ x: Math.round((e.clientX - r.left) / scale), y: Math.round((e.clientY - r.top) / scale) })
   }
-  const startDrag = (e: React.PointerEvent, el: El, kind: 'move' | 'vertex' = 'move', index = -1, branchIdx = 0) => {
+  const startDrag = (e: React.PointerEvent, el: El, kind: 'move' | 'vertex' | 'resize' = 'move', index = -1, branchIdx = 0) => {
     if (tool !== 'select') return
     e.stopPropagation()
     setSelectedId(el.id)
     dragRef.current = {
-      id: el.id, sx: e.clientX, sy: e.clientY, x: el.x, y: el.y,
+      id: el.id, sx: e.clientX, sy: e.clientY, x: el.x, y: el.y, w: el.w, h: el.h,
       moved: false, kind, branchIdx, index, branches: el.type === 'ARROWS' ? parseBranches(el.text) : [],
     }
   }
@@ -503,7 +528,7 @@ export default function App() {
                   const branches = p?.branches || parseBranches(el.text)
                   return (
                     <svg key={el.id} className="arrow-hit" width="1920" height="1080"
-                      style={{ transform: `scale(${scale})`, zIndex: 100 - i }}>
+                      style={{ transform: `scale(${scale})`, zIndex: 10 + i }}>
                       {branches.map((br, bi) => {
                         const abs = br.map(pt => ({ x: origin.x + pt.x, y: origin.y + pt.y }))
                         const dStr = pathFromPoints(abs)
@@ -524,14 +549,21 @@ export default function App() {
                   )
                 }
                 const box = elBox(el)
+                const bw = p?.w ?? box.w
+                const bh = p?.h ?? box.h
                 return (
                   <div key={el.id}
                     className={`el-box${selectedId === el.id ? ' selected' : ''}`}
-                    style={{ left: origin.x * scale, top: origin.y * scale, width: Math.max(8, box.w * scale), height: Math.max(8, box.h * scale), zIndex: 100 - i }}
+                    style={{ left: origin.x * scale, top: origin.y * scale, width: Math.max(8, bw * scale), height: Math.max(8, bh * scale), zIndex: 10 + i }}
                     onPointerDown={e => startDrag(e, el)}
                     onDoubleClick={e => { e.stopPropagation(); setSelectedId(el.id) }}
                     onClick={e => e.stopPropagation()}>
-                    {selectedId === el.id && <><span className="handle nw" /><span className="handle se" /></>}
+                    {selectedId === el.id && (
+                      <>
+                        <span className="handle nw" />
+                        <span className="handle se" onPointerDown={e => startDrag(e, el, 'resize')} />
+                      </>
+                    )}
                   </div>
                 )
               })}
@@ -677,9 +709,19 @@ export default function App() {
                 </select></div>
               )}
               <div className="field"><label>X / Y</label><input type="number" value={selected.x} onChange={e => patchEl(selected.id, { x: +e.target.value })} /><input type="number" value={selected.y} onChange={e => patchEl(selected.id, { y: +e.target.value })} /></div>
+              <div className="field">
+                <label>Слой</label>
+                <div className="chips">
+                  <button className="chip" title="На задний план" onClick={() => moveElLayer(selected.id, 'back')}>▼ ЗАД</button>
+                  <button className="chip" title="Ниже на 1" onClick={() => moveElLayer(selected.id, 'down')}>↓</button>
+                  <button className="chip" title="Выше на 1" onClick={() => moveElLayer(selected.id, 'up')}>↑</button>
+                  <button className="chip" title="На передний план" onClick={() => moveElLayer(selected.id, 'front')}>▲ ПЕРЕД</button>
+                </div>
+              </div>
               {selected.type === 'IMG' && (
                 <>
                   <div className="field"><label>W / H</label><input type="number" value={selected.w} onChange={e => patchEl(selected.id, { w: +e.target.value })} /><input type="number" value={selected.h} onChange={e => patchEl(selected.id, { h: +e.target.value })} /></div>
+                  <div className="field"><label>Прозрачн.</label><input className="range" type="range" min="0.05" max="1" step="0.05" value={selected.opacity ?? 1} onChange={e => patchEl(selected.id, { opacity: +e.target.value })} /><span className="note">{Math.round((selected.opacity ?? 1) * 100)}%</span></div>
                   <div className="field"><label>Фильтр</label>
                     <select value={artFilter} onChange={e => setArtFilter(e.target.value)}>
                       <option value="two_tone_stipple">Two-Tone Stipple</option>
@@ -730,7 +772,18 @@ export default function App() {
                     {assets.filter(a => assetGroup === 'all' || (a.group || 'studio') === assetGroup).map(a => (
                       <button key={a.path} className={`asset-item${selected.text === a.path ? ' active' : ''}`}
                         title={a.path}
-                        onClick={() => patchEl(selected.id, { text: a.path })}>
+                        onClick={e => {
+                          const im = e.currentTarget.querySelector('img')
+                          const nw = im?.naturalWidth || 0
+                          const nh = im?.naturalHeight || 0
+                          if (nw > 0 && nh > 0) {
+                            const w = Math.min(680, nw)
+                            const h = Math.round(w * nh / nw)
+                            patchEl(selected.id, { text: a.path, w, h })
+                          } else {
+                            patchEl(selected.id, { text: a.path })
+                          }
+                        }}>
                         <img src={a.url} alt={a.name} loading="lazy" />
                         <span>{a.name}</span>
                       </button>
