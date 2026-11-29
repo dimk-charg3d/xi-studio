@@ -386,32 +386,46 @@ def _deck_to_html(
     )
 
 
-def eval_body(raw: str) -> str:
+def _eval_lines(raw: str, env: dict[str, Any]) -> list[str]:
+    """Построчная оценка DSL: общий путь для fallback и annotate=True."""
+    out_lines: list[str] = []
+    for line in raw.splitlines():
+        try:
+            out_lines.append(
+                eval(
+                    "f'''" + line.replace("'''", "\\'\\'\\'") + "'''",
+                    {"__builtins__": {}},
+                    env,
+                )
+            )
+        except Exception as exc:
+            out_lines.append(
+                f'<div class="a" style="left:60px;top:60px;color:#ff6b6b;font-size:18px">DSL ERR: {exc}</div>'
+            )
+    return out_lines
+
+
+def eval_body(raw: str, annotate: bool = False) -> str:
     raw = (raw or "").strip()
     if not raw:
         return ""
     env = eval_namespace()
+    if annotate:
+        # Каждая строка DSL (включая битые) получает обёртку с 0-based индексом:
+        # фронтенд использует его как индекс строки в исходном DSL.
+        return "\n".join(
+            f'<div class="xi-el" data-dsl-line="{i}" style="display:contents">'
+            + html
+            + "</div>"
+            for i, html in enumerate(_eval_lines(raw, env))
+        )
     try:
         return eval(
             "f'''" + raw.replace("'''", "\\'\\'\\'") + "'''", {"__builtins__": {}}, env
         )
     except Exception:
         # Fallback: evaluate line-by-line so one broken expression does not break the whole slide
-        out_lines = []
-        for line in raw.splitlines():
-            try:
-                out_lines.append(
-                    eval(
-                        "f'''" + line.replace("'''", "\\'\\'\\'") + "'''",
-                        {"__builtins__": {}},
-                        env,
-                    )
-                )
-            except Exception as exc:
-                out_lines.append(
-                    f'<div class="a" style="left:60px;top:60px;color:#ff6b6b;font-size:18px">DSL ERR: {exc}</div>'
-                )
-        return "\n".join(out_lines)
+        return "\n".join(_eval_lines(raw, env))
 
 
 def render_slides_html(
@@ -419,6 +433,7 @@ def render_slides_html(
     slides: list[dict],
     font_base: str = "/static/fonts",
     settings: dict | None = None,
+    annotate: bool = False,
 ) -> str:
     d = Deck(title)
     secs: list[str] = []
@@ -432,7 +447,7 @@ def render_slides_html(
             sec = sl.get("sec", "")
         topic = sl.get("topic", "")
         sub = sl.get("sub")
-        body = eval_body(sl.get("body", ""))
+        body = eval_body(sl.get("body", ""), annotate=annotate)
         if font_base.startswith("/static"):
             body = body.replace('src="assets/', 'src="/static/assets/')
         fan = bool(sl.get("fan", False))

@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -157,6 +158,84 @@ def test_render_preview_fan():
     assert r.status_code == 200
     # FAN генерирует линии под углом 15/30/45/60
     assert "15°" in r.text or 'opacity=".16"' in r.text
+
+
+# ─── annotate: разметка строк DSL для прямого редактирования ──────────────────
+
+
+def _annotate_payload() -> dict:
+    body = "\n".join(
+        [
+            "{P('one','pa',32,10,100)}",
+            "{T(20,60,'two',32)}",
+            "{BROKEN(",
+        ]
+    )
+    return {
+        "title": "Annotated",
+        "slides": [{"theme": "night", "topic": "T", "sub": "", "body": body}],
+    }
+
+
+def test_render_preview_default_has_no_xi_el():
+    r = client.post("/api/render/preview", json=_annotate_payload())
+    assert r.status_code == 200, r.text
+    html = r.json()["html"]
+    assert "xi-el" not in html
+    assert "data-dsl-line" not in html
+
+
+def test_render_preview_annotate_zero_has_no_xi_el():
+    r = client.post("/api/render/preview?annotate=0", json=_annotate_payload())
+    assert r.status_code == 200, r.text
+    assert "xi-el" not in r.json()["html"]
+
+
+def test_render_preview_annotate_marks_every_dsl_line():
+    r = client.post("/api/render/preview?annotate=1", json=_annotate_payload())
+    assert r.status_code == 200, r.text
+    html = r.json()["html"]
+    indices = re.findall(
+        r'<div class="xi-el" data-dsl-line="(\d+)" style="display:contents">', html
+    )
+    assert indices == ["0", "1", "2"]
+    assert html.count('<div class="xi-el"') == 3
+    # битая строка тоже обёрнута и сохраняет прежний DSL ERR-маркер
+    assert "DSL ERR:" in html
+    assert "two" in html
+    assert "</div>" in html
+
+
+def test_render_preview_annotate_ignores_raw_code():
+    code = "D = Deck('Raw')\nD.slide('deep', 'Raw Slide', '', 'body content')\n"
+    r = client.post("/api/render/preview?annotate=1", json={"raw_code": code})
+    assert r.status_code == 200, r.text
+    html = r.json()["html"]
+    assert "Raw Slide" in html
+    assert "xi-el" not in html
+
+
+def test_export_pdf_html_has_no_xi_el(monkeypatch, tmp_path):
+    """Даже ?annotate=1 на экспорте не должно попадать в HTML для PDF."""
+    shoot = tmp_path / "shoot.mjs"
+    shoot.write_text("// test stub", encoding="utf-8")
+    monkeypatch.setenv("SHOOT_MJS", str(shoot))
+    captured: dict[str, str] = {}
+
+    def fake_run(args, **kwargs):
+        captured["html"] = (Path(args[2]) / "index.html").read_text(encoding="utf-8")
+        Path(args[-1]).write_bytes(b"%PDF-1.4 test")
+        return type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()
+
+    monkeypatch.setattr("app.main.subprocess.run", fake_run)
+
+    r = client.post("/api/export/pdf?annotate=1", json=_annotate_payload())
+    assert r.status_code == 200, r.text
+    assert r.content.startswith(b"%PDF")
+    html = captured["html"]
+    assert "xi-el" not in html
+    assert "data-dsl-line" not in html
+    assert "two" in html  # HTML реально отрендерился, а не пустой
 
 
 # ─── /api/art/process ────────────────────────────────────────────────────────
