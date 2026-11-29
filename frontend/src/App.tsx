@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'ARC' | 'N'
-type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; flipX?: boolean; flipY?: boolean; rot?: number; curve?: number; dash?: string; arrowEnd?: boolean; strike?: boolean; strikeColor?: string; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
+type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; flipX?: boolean; flipY?: boolean; rot?: number; curve?: number; dash?: string; arrowEnd?: boolean; radius?: number; strike?: boolean; strikeColor?: string; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
 type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg'; cell: number }
 type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; gb?: string; elements: El[]; bg: Bg }
 type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
@@ -106,8 +106,9 @@ function elToDsl(e: El): string {
     return `{IMG(${q(e.text)}, ${e.x}, ${e.y}, w=${e.w}, h=${e.h}${extra})}`
   }
   if (e.type === 'ARROWS') {
+    const rad = e.radius || 0
     const branches = parseBranches(e.text).map(pts => pts.map(p => ({ x: p.x + e.x, y: p.y + e.y })))
-    const list = branches.map(pts => q(pathFromPoints(pts))).join(', ')
+    const list = branches.map(pts => q(rad > 0 ? roundedPathFromPoints(pts, rad) : pathFromPoints(pts))).join(', ')
     const col = e.color && e.color !== '#ECECF2' ? q(e.color) : 'ACC'
     return `{ARROWS([${list}], ${col})}`
   }
@@ -141,7 +142,7 @@ function parsePath(s: string): Pt[] {
   const pts: Pt[] = []
   let cur: Pt = { x: 0, y: 0 }
   const clean = (s || '').trim().replace(/^!/, '')
-  const re = /([MLHV])\s*(-?\d+(?:\.\d+)?)(?:[\s,]+(-?\d+(?:\.\d+)?))?/g
+  const re = /([MLHVQ])\s*(-?\d+(?:\.\d+)?)(?:[\s,]+(-?\d+(?:\.\d+)?))?(?:[\s,]+(-?\d+(?:\.\d+)?))?(?:[\s,]+(-?\d+(?:\.\d+)?))?/g
   let m: RegExpExecArray | null
   while ((m = re.exec(clean))) {
     const a = Number(m[2])
@@ -149,6 +150,7 @@ function parsePath(s: string): Pt[] {
     if ((m[1] === 'M' || m[1] === 'L') && b != null) cur = { x: a, y: b }
     else if (m[1] === 'H') cur = { x: a, y: cur.y }
     else if (m[1] === 'V') cur = { x: cur.x, y: a }
+    else if (m[1] === 'Q' && m[4] != null && m[5] != null) cur = { x: Number(m[4]), y: Number(m[5]) }
     else continue
     pts.push({ ...cur })
   }
@@ -162,6 +164,25 @@ function pathFromPoints(pts: Pt[]): string {
     const a = pts[i - 1], b = pts[i]
     out += a.y === b.y ? ` H${b.x}` : a.x === b.x ? ` V${b.y}` : ` L${b.x} ${b.y}`
   }
+  return out
+}
+
+function roundedPathFromPoints(pts: Pt[], radius: number): string {
+  if (pts.length < 3 || radius <= 0) return pathFromPoints(pts)
+  let out = `M${pts[0].x} ${pts[0].y}`
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[i - 1], b = pts[i], c = pts[i + 1]
+    const v1x = b.x - a.x, v1y = b.y - a.y
+    const v2x = c.x - b.x, v2y = c.y - b.y
+    const d1 = Math.hypot(v1x, v1y), d2 = Math.hypot(v2x, v2y)
+    if (d1 < 1 || d2 < 1) { out += ` L${b.x} ${b.y}`; continue }
+    const r = Math.min(radius, d1 / 2, d2 / 2)
+    const p1x = Math.round(b.x - (v1x / d1) * r), p1y = Math.round(b.y - (v1y / d1) * r)
+    const p2x = Math.round(b.x + (v2x / d2) * r), p2y = Math.round(b.y + (v2y / d2) * r)
+    out += ` L${p1x} ${p1y} Q${b.x} ${b.y} ${p2x} ${p2y}`
+  }
+  const last = pts[pts.length - 1]
+  out += ` L${last.x} ${last.y}`
   return out
 }
 
@@ -219,7 +240,7 @@ const TOOL_HINT: Record<Tool, string> = {
   P: 'Клик по слайду поставит плашку. Текст и стиль — в панели справа.',
   T: 'Клик по слайду поставит крупный текст.',
   IMG: 'Клик по слайду поставит картинку. Путь — в панели справа.',
-  ARROWS: 'Первый клик — откуда, второй — куда. Между кликами видно линию построения.',
+  ARROWS: 'Shift+клик — поставить доп. точку, обычный клик — завершить. Двойной клик по линии — добавить точку.',
   ARC: 'Первый клик — начало дуги, второй — конец. За среднюю точку можно гнуть дугу.',
   N: 'Клик по слайду поставит пронумерованный кружок.',
 }
@@ -231,7 +252,7 @@ export default function App() {
   const [activeId, setActiveId] = useState(() => loadDeck().slides[0]?.id || '')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tool, setTool] = useState<Tool>('select')
-  const [arrowStart, setArrowStart] = useState<{ x: number; y: number } | null>(null)
+  const [arrowPts, setArrowPts] = useState<Pt[]>([])
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
   const [html, setHtml] = useState('')
   const [scale, setScale] = useState(0.5)
@@ -243,8 +264,8 @@ export default function App() {
   const [artBusy, setArtBusy] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
-  type Prov = { id: string; x: number; y: number; w?: number; h?: number; curve?: number; kind?: 'move' | 'vertex' | 'resize' | 'arc'; branches?: Pt[][] }
-  const dragRef = useRef<{ id: string; sx: number; sy: number; x: number; y: number; w: number; h: number; curve: number; moved: boolean; kind: 'move' | 'vertex' | 'resize' | 'arc'; branchIdx: number; index: number; branches: Pt[][] } | null>(null)
+  type Prov = { id: string; x: number; y: number; w?: number; h?: number; size?: number; curve?: number; kind?: 'move' | 'vertex' | 'resize' | 'arc'; branches?: Pt[][] }
+  const dragRef = useRef<{ id: string; type: El['type']; sx: number; sy: number; x: number; y: number; w: number; h: number; size: number; curve: number; moved: boolean; kind: 'move' | 'vertex' | 'resize' | 'arc'; branchIdx: number; index: number; branches: Pt[][] } | null>(null)
   const provRef = useRef<Prov | null>(null)
   const [prov, setProv] = useState<Prov | null>(null)
 
@@ -414,7 +435,8 @@ export default function App() {
         const nw = Math.max(24, Math.round(d.w + dx))
         const ratio = d.h / Math.max(1, d.w)
         const nh = e.shiftKey ? Math.max(24, Math.round(d.h + dy)) : Math.max(24, Math.round(nw * ratio))
-        provRef.current = { id: d.id, x: d.x, y: d.y, w: nw, h: nh, kind: 'resize' }
+        const ns = Math.max(12, Math.round(d.size * (nw / Math.max(1, d.w))))
+        provRef.current = { id: d.id, x: d.x, y: d.y, w: nw, h: nh, size: ns, kind: 'resize' }
       } else {
         provRef.current = {
           id: d.id,
@@ -435,8 +457,10 @@ export default function App() {
       if (!d.moved || !p) return
       if (d.kind === 'vertex' && p.branches) patchEl(d.id, { text: branchesToText(p.branches) })
       else if (d.kind === 'arc' && p.w != null && p.h != null) patchEl(d.id, { x: p.x, y: p.y, w: p.w, h: p.h, curve: p.curve ?? d.curve })
-      else if (d.kind === 'resize' && p.w != null && p.h != null) patchEl(d.id, { w: p.w, h: p.h })
-      else patchEl(d.id, { x: p.x, y: p.y })
+      else if (d.kind === 'resize') {
+        if (d.type === 'IMG' && p.w != null && p.h != null) patchEl(d.id, { w: p.w, h: p.h })
+        else if (p.size != null) patchEl(d.id, { size: p.size })
+      } else patchEl(d.id, { x: p.x, y: p.y })
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -449,7 +473,7 @@ export default function App() {
       if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() }
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSelected() }
-      if (e.key === 'Escape') { setTool('select'); setSelectedId(null) }
+      if (e.key === 'Escape') { setTool('select'); setSelectedId(null); setArrowPts([]); setCursor(null) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -462,20 +486,43 @@ export default function App() {
     const x = Math.round((e.clientX - r.left) / scale)
     const y = Math.round((e.clientY - r.top) / scale)
     if (tool === 'ARROWS' || tool === 'ARC') {
-      if (!arrowStart) { setArrowStart({ x, y }); setMsg(`${tool === 'ARC' ? 'Дуга' : 'Шина'}: старт (${x}, ${y}) — кликни конечную точку`); return }
-      const dx = x - arrowStart.x, dy = y - arrowStart.y
-      const el: El = tool === 'ARC'
-        ? { ...newEl('ARC', arrowStart.x, arrowStart.y), w: dx, h: dy }
-        : {
-            ...newEl('ARROWS', arrowStart.x, arrowStart.y),
-            text: pathFromPoints([{ x: 0, y: 0 }, { x: dx, y: 0 }, { x: dx, y: dy }]),
-            w: Math.abs(dx), h: Math.abs(dy),
-          }
+      if (!arrowPts.length) {
+        setArrowPts([{ x, y }])
+        setMsg(tool === 'ARC' ? `Дуга: старт (${x}, ${y}) — кликни конечную точку` : `Шина: старт (${x}, ${y}) — Shift+клик для доп. точки, обычный клик завершает`)
+        return
+      }
+      if (tool === 'ARROWS' && e.shiftKey) {
+        const prev = arrowPts[arrowPts.length - 1]
+        const nx = Math.abs(x - prev.x) <= 8 ? prev.x : x
+        const ny = Math.abs(y - prev.y) <= 8 ? prev.y : y
+        const nextPts = [...arrowPts, { x: nx, y: ny }]
+        setArrowPts(nextPts)
+        setMsg(`Шина: ${nextPts.length} точек — Shift+клик ещё, обычный клик завершает`)
+        return
+      }
+      const s0 = arrowPts[0]
+      let el: El
+      if (tool === 'ARC') {
+        el = { ...newEl('ARC', s0.x, s0.y), w: x - s0.x, h: y - s0.y }
+      } else if (arrowPts.length === 1) {
+        const dx = x - s0.x, dy = y - s0.y
+        el = {
+          ...newEl('ARROWS', s0.x, s0.y),
+          text: pathFromPoints([{ x: 0, y: 0 }, { x: dx, y: 0 }, { x: dx, y: dy }]),
+          w: Math.abs(dx), h: Math.abs(dy),
+        }
+      } else {
+        const prev = arrowPts[arrowPts.length - 1]
+        const nx = Math.abs(x - prev.x) <= 8 ? prev.x : x
+        const ny = Math.abs(y - prev.y) <= 8 ? prev.y : y
+        const relPts = [...arrowPts, { x: nx, y: ny }].map(p => ({ x: p.x - s0.x, y: p.y - s0.y }))
+        el = { ...newEl('ARROWS', s0.x, s0.y), text: pathFromPoints(relPts) }
+      }
       if (active) {
         commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, elements: [...s.elements, el] } : s) })
         setSelectedId(el.id)
       }
-      setArrowStart(null); setCursor(null); setTool('select')
+      setArrowPts([]); setCursor(null); setTool('select')
       return
     }
     addEl(tool, x, y)
@@ -505,7 +552,7 @@ export default function App() {
   }
 
   const onStageMove = (e: React.MouseEvent) => {
-    if (!arrowStart || !stageRef.current) return
+    if (!arrowPts.length || !stageRef.current) return
     const r = stageRef.current.getBoundingClientRect()
     setCursor({ x: Math.round((e.clientX - r.left) / scale), y: Math.round((e.clientY - r.top) / scale) })
   }
@@ -513,8 +560,9 @@ export default function App() {
     if (tool !== 'select') return
     e.stopPropagation()
     setSelectedId(el.id)
+    const box = elBox(el)
     dragRef.current = {
-      id: el.id, sx: e.clientX, sy: e.clientY, x: el.x, y: el.y, w: el.w, h: el.h, curve: el.curve ?? -120,
+      id: el.id, type: el.type, sx: e.clientX, sy: e.clientY, x: el.x, y: el.y, w: el.type === 'IMG' ? el.w : box.w, h: el.type === 'IMG' ? el.h : box.h, size: el.size, curve: el.curve ?? -120,
       moved: false, kind, branchIdx, index, branches: el.type === 'ARROWS' ? parseBranches(el.text) : [],
     }
   }
@@ -567,25 +615,34 @@ export default function App() {
 
         <div className="stage-col">
           <div className="stage-info">
-            {arrowStart
-              ? `ARROWS: старт (${arrowStart.x}, ${arrowStart.y}) → кликни конечную точку`
+            {arrowPts.length > 0
+              ? `${tool === 'ARC' ? 'ДУГА' : 'ШИНА'}: ${arrowPts.length} т. · ${tool === 'ARROWS' ? 'Shift+клик = доп. точка, ' : ''}клик = завершить`
               : '1920 × 1080 · клик по слайду ставит выбранный элемент'}
           </div>
           <div className="stage-wrap" ref={wrapRef}>
             <div className="stage" ref={stageRef} style={{ width: 1920 * scale, height: 1080 * scale }} onClick={onStageClick} onMouseMove={onStageMove}>
               {html && <iframe className="slide-iframe" srcDoc={html} sandbox="allow-scripts" style={{ transform: `scale(${scale})` }} />}
-              {arrowStart && (
-                <svg className="arrow-preview" width="1920" height="1080" style={{ transform: `scale(${scale})` }}>
-                  {tool === 'ARC' ? (
-                    <path d={arcGeom(arrowStart.x, arrowStart.y, (cursor?.x ?? arrowStart.x) - arrowStart.x, (cursor?.y ?? arrowStart.y) - arrowStart.y, -120).d}
-                      fill="none" stroke="#8B9CFF" strokeWidth="2" strokeDasharray="7 7" />
-                  ) : (
-                    <path d={`M${arrowStart.x} ${arrowStart.y} H${cursor?.x ?? arrowStart.x} V${cursor?.y ?? arrowStart.y}`}
-                      fill="none" stroke="#8B9CFF" strokeWidth="2" strokeDasharray="7 7" />
-                  )}
-                  <circle cx={arrowStart.x} cy={arrowStart.y} r="6" fill="none" stroke="#8B9CFF" strokeWidth="2" />
-                </svg>
-              )}
+              {arrowPts.length > 0 && (() => {
+                const s0 = arrowPts[0]
+                const cPt = cursor || arrowPts[arrowPts.length - 1]
+                return (
+                  <svg className="arrow-preview" width="1920" height="1080" style={{ transform: `scale(${scale})` }}>
+                    {tool === 'ARC' ? (
+                      <path d={arcGeom(s0.x, s0.y, cPt.x - s0.x, cPt.y - s0.y, -120).d}
+                        fill="none" stroke="#8B9CFF" strokeWidth="2" strokeDasharray="7 7" />
+                    ) : arrowPts.length === 1 ? (
+                      <path d={`M${s0.x} ${s0.y} H${cPt.x} V${cPt.y}`}
+                        fill="none" stroke="#8B9CFF" strokeWidth="2" strokeDasharray="7 7" />
+                    ) : (
+                      <path d={pathFromPoints([...arrowPts, cPt])}
+                        fill="none" stroke="#8B9CFF" strokeWidth="2" strokeDasharray="7 7" />
+                    )}
+                    {arrowPts.map((pt, i) => (
+                      <circle key={i} cx={pt.x} cy={pt.y} r="5" fill={i === 0 ? 'none' : '#8B9CFF'} stroke="#8B9CFF" strokeWidth="2" />
+                    ))}
+                  </svg>
+                )
+              })()}
               {active?.elements.map((el, i) => {
                 const p = prov?.id === el.id ? prov : null
                 const origin = p || el
@@ -743,6 +800,13 @@ export default function App() {
                       )}
                     </div>
                   ))}
+                  <div className="field"><label>Скругление</label><input className="range" type="range" min="0" max="60" step="2" value={selected.radius || 0} onChange={e => patchEl(selected.id, { radius: +e.target.value })} /><span className="note">{selected.radius || 0}px</span></div>
+                  <div className="chips" style={{ marginBottom: 8 }}>
+                    {[0, 14, 24, 40].map(rVal => (
+                      <button key={rVal} className={`chip${(selected.radius || 0) === rVal ? ' active' : ''}`}
+                        onClick={() => patchEl(selected.id, { radius: rVal })}>{rVal === 0 ? 'Острый' : `${rVal}px`}</button>
+                    ))}
+                  </div>
                   <div className="field"><label>Путь</label><textarea value={selected.text} onChange={e => patchEl(selected.id, { text: e.target.value })} /></div>
                 </>
               ) : selected.type === 'ARC' ? (
@@ -774,6 +838,11 @@ export default function App() {
                 <>
                   <div className="field"><label>Текст</label><textarea value={selected.text} onChange={e => patchEl(selected.id, { text: e.target.value })} /></div>
                   <div className="field"><label>Размер</label><input type="number" value={selected.size} onChange={e => patchEl(selected.id, { size: +e.target.value || 32 })} /></div>
+                  <div className="chips" style={{ marginBottom: 8 }}>
+                    {[['×0.5', 0.5], ['−15%', 0.85], ['+15%', 1.15], ['×1.5', 1.5]].map(([lbl, k]) => (
+                      <button key={String(lbl)} className="chip" onClick={() => patchEl(selected.id, { size: Math.max(10, Math.round(selected.size * Number(k))) })}>{lbl}</button>
+                    ))}
+                  </div>
                 </>
               )}
               {(selected.type === 'T' || selected.type === 'N') && (
@@ -862,6 +931,11 @@ export default function App() {
               {selected.type === 'IMG' && (
                 <>
                   <div className="field"><label>W / H</label><input type="number" value={selected.w} onChange={e => patchEl(selected.id, { w: +e.target.value })} /><input type="number" value={selected.h} onChange={e => patchEl(selected.id, { h: +e.target.value })} /></div>
+                  <div className="chips" style={{ marginBottom: 6 }}>
+                    {[['×0.5', 0.5], ['−15%', 0.85], ['+15%', 1.15], ['×1.5', 1.5], ['×2', 2]].map(([lbl, k]) => (
+                      <button key={String(lbl)} className="chip" onClick={() => patchEl(selected.id, { w: Math.max(20, Math.round(selected.w * Number(k))), h: Math.max(20, Math.round(selected.h * Number(k))) })}>{lbl}</button>
+                    ))}
+                  </div>
                   <div className="field"><label>Прозрачн.</label><input className="range" type="range" min="0.05" max="1" step="0.05" value={selected.opacity ?? 1} onChange={e => patchEl(selected.id, { opacity: +e.target.value })} /><span className="note">{Math.round((selected.opacity ?? 1) * 100)}%</span></div>
                   <div className="field">
                     <label>Трансформ</label>

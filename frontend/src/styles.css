@@ -34,9 +34,9 @@ button{cursor:pointer}
 .el-box.selected{border:1px solid var(--accent)}
 .arrow-hit{position:absolute;left:0;top:0;transform-origin:top left;overflow:visible;pointer-events:none}
 .arrow-hit path{cursor:move}
-.handle{position:absolute;width:8px;height:8px;background:var(--accent);border:1px solid #fff}
+.handle{position:absolute;width:10px;height:10px;background:var(--accent);border:1px solid #fff}
 .handle.nw{left:0;top:0;transform:translate(-50%,-50%)}
-.handle.se{right:0;bottom:0;transform:translate(50%,50%)}
+.handle.se{right:0;bottom:0;transform:translate(50%,50%);cursor:nwse-resize}
 .vertex-handle{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--accent);border:2px solid #0A0A10;z-index:160;cursor:move}
 .inspector{width:330px;border-left:1px solid var(--line);background:#0C0F1C;display:flex;flex-direction:column;overflow:auto}
 .section{padding:10px;border-bottom:1px solid var(--line)}
