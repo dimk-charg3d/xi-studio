@@ -10,12 +10,37 @@
 .xi-el-box {
   position: absolute;
   box-sizing: border-box;
-  border: 1px solid transparent;
+  /* Always visible so elements are obviously selectable — not just on hover. */
+  border: 1px dashed rgba(139, 156, 255, 0.35);
   pointer-events: auto;
   cursor: move;
 }
 .xi-el-box:hover {
-  border-color: rgba(139, 156, 255, 0.55);
+  border-color: rgba(139, 156, 255, 0.7);
+  background: rgba(139, 156, 255, 0.04);
+}
+.xi-el-box::after {
+  content: attr(title);
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 2px);
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 4px;
+  background: var(--bg1);
+  border: 1px solid var(--accent2);
+  color: var(--accent);
+  font-family: var(--font);
+  font-size: 9px;
+  line-height: 1.4;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.xi-el-box:hover::after {
+  opacity: 1;
 }
 .xi-el-box.selected {
   border: 1px solid var(--accent);

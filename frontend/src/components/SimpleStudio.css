@@ -1,0 +1,363 @@
+/* SIMPLE mode — a clean screen with human labels only.
+   Every rule is scoped under .simple-studio so the PRO layout is untouched. */
+
+.simple-studio {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* ── Top bar ── */
+.simple-topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.simple-top-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text2);
+  white-space: nowrap;
+}
+.simple-title-input {
+  width: 240px;
+  min-width: 120px;
+  flex: 0 1 320px;
+  font-size: 12px;
+  padding: 5px 8px;
+}
+.simple-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.simple-icon-btn {
+  min-width: 34px;
+  justify-content: center;
+  font-size: 15px;
+  padding: 5px 8px;
+}
+
+/* ── Workspace ── */
+.simple-workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── Left toolbar ── */
+.simple-toolbar {
+  width: 132px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 6px;
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+.simple-tool {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text2);
+  font-family: var(--font);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.simple-tool:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--accent2);
+  background: var(--bg2);
+}
+.simple-tool.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: rgba(139, 156, 255, 0.12);
+}
+.simple-tool:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.simple-tool-icon {
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 700;
+}
+.simple-tool-label {
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+.simple-tool-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 2px;
+}
+.simple-tool-action:disabled {
+  border-color: var(--border);
+}
+.simple-tool-hint {
+  margin-top: auto;
+  padding: 8px 6px;
+  border-top: 1px solid var(--border);
+  color: var(--text2);
+  font-size: 9px;
+  line-height: 1.5;
+  min-height: 74px;
+}
+
+/* ── Center ── */
+.simple-center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+}
+.simple-hintbar {
+  flex-shrink: 0;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text2);
+  font-size: 9px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+/* CanvasStage keeps its own status bar in PRO; SIMPLE uses the hint above. */
+.simple-studio .canvas-statusbar {
+  display: none;
+}
+
+.simple-slides {
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+.simple-slides-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+}
+.simple-slides-head .xi-btn {
+  font-size: 9px;
+  padding: 3px 7px;
+}
+.simple-slides-head .xi-btn:first-of-type {
+  margin-left: auto;
+}
+.simple-slides-list {
+  display: flex;
+  gap: 6px;
+  padding: 0 8px 8px;
+  overflow-x: auto;
+}
+.simple-slide-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 110px;
+  max-width: 160px;
+  padding: 6px 8px;
+  background: var(--bg1);
+  border: 1px solid var(--border2);
+  color: var(--text2);
+  font-family: var(--font);
+  font-size: 9px;
+  cursor: pointer;
+  text-align: left;
+}
+.simple-slide-chip:hover {
+  border-color: var(--accent2);
+  color: var(--text);
+}
+.simple-slide-chip.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(139, 156, 255, 0.12);
+}
+.simple-slide-no {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.simple-slide-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Right panel ── */
+.simple-inspector {
+  width: 320px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  overflow-y: auto;
+}
+.simple-section + .simple-section {
+  border-top: 1px solid var(--border2);
+}
+.simple-section .xi-section-title {
+  flex-shrink: 0;
+}
+.simple-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+}
+.simple-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.simple-field > span {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--text2);
+}
+.simple-field .xi-input {
+  font-size: 11px;
+  padding: 6px 8px;
+}
+
+.simple-theme-grid,
+.simple-chip-grid {
+  display: grid;
+  gap: 6px;
+}
+.simple-theme-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.simple-theme-btn {
+  min-height: 44px;
+  background: var(--bg1);
+  border: 1px solid var(--border2);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.simple-theme-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.simple-theme-btn.night {
+  border-left: 4px solid #07080D;
+  box-shadow: inset 0 0 0 1px var(--border2);
+}
+.simple-theme-btn.paper {
+  border-left: 4px solid #F4F5F1;
+}
+.simple-theme-btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(139, 156, 255, 0.14);
+}
+
+.simple-chip-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.simple-chip {
+  min-height: 34px;
+  padding: 6px 4px;
+  background: var(--bg1);
+  border: 1px solid var(--border2);
+  color: var(--text2);
+  font-family: var(--font);
+  font-size: 9px;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+.simple-chip:hover {
+  border-color: var(--accent2);
+  color: var(--text);
+}
+.simple-chip.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(139, 156, 255, 0.14);
+}
+
+.simple-range {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 8px;
+}
+.simple-range-label {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--text2);
+}
+.simple-range-value {
+  color: var(--accent);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.simple-section-particles .simple-section-body {
+  background: rgba(139, 156, 255, 0.04);
+}
+.simple-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--text);
+  cursor: pointer;
+}
+.simple-toggle input {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+.simple-seed-row {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.simple-seed-input {
+  width: 100%;
+  font-size: 10px;
+  padding: 4px 6px;
+}
+.simple-seed-row .xi-btn {
+  font-size: 9px;
+  padding: 4px 7px;
+  white-space: nowrap;
+}
+.simple-color-row {
+  display: grid;
+  grid-template-columns: 62px repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 6px;
+}
+.simple-note {
+  color: var(--text2);
+  font-size: 9px;
+  line-height: 1.5;
+  letter-spacing: 0;
+  text-transform: none;
+}

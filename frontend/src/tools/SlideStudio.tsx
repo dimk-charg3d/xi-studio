@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import CanvasStage from '../components/CanvasStage'
 import Inspector from '../components/Inspector'
 import OptionsBar from '../components/OptionsBar'
+import SimpleStudio from '../components/SimpleStudio'
 import SlidesList from '../components/SlidesList'
 import ToolDock from '../components/ToolDock'
 import { useDeckHistory } from '../hooks/useDeckHistory'
@@ -81,6 +82,29 @@ export default function SlideStudio({ toast, pendingSnippet, isActive = true, mo
     appendLines(pendingSnippet.code)
     toast('Сниппет вставлен в активный слайд', 'success')
   }, [pendingSnippet, appendLines, toast])
+
+  // SIMPLE uses its own presentational screen; all hooks above still run, so
+  // switching modes (and the snippet bridge) keeps the same live deck state.
+  if (mode === 'simple') {
+    return (
+      <SimpleStudio
+        history={history}
+        render={render}
+        tools={tools}
+        editor={editor}
+        previewHtml={previewHtml}
+        updateSlide={updateSlide}
+        patchBg={patchBg}
+        active={active}
+        deck={deck}
+        deckId={deckId}
+        addSlide={addSlide}
+        duplicateSlide={duplicateSlide}
+        removeSlide={removeSlide}
+        setActiveId={setActiveId}
+      />
+    )
+  }
 
   return (
     <div className="slide-studio">
