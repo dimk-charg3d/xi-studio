@@ -326,6 +326,17 @@ def N(x: Any, y: Any, n: Any, col: str | None = None) -> str:
     return f'<div class="num" style="left:{x}px;top:{y}px;background:{col};color:{fg}">{n}</div>'
 
 
+def ARROWS(paths: Any, col: str | None = None, dash: str = "7 7") -> str:
+    """Стрелки-шины с опциональным паттерном пунктира (dash='' — сплошная)."""
+    html = XI.ARROWS(paths) if col is None else XI.ARROWS(paths, col)
+    d = (dash or "").strip()
+    if d == "7 7":
+        return html
+    if not d or d in ("none", "solid"):
+        return html.replace(' stroke-dasharray="7 7"', "", 1)
+    return html.replace('stroke-dasharray="7 7"', f'stroke-dasharray="{d}"', 1)
+
+
 def eval_namespace() -> dict[str, Any]:
     """Все публичные имена загруженного движка для eval DSL и exec(raw_code)."""
     ns: dict[str, Any] = {}
@@ -336,15 +347,16 @@ def eval_namespace() -> dict[str, Any]:
     ns["Deck"] = Deck
     ns["NOISE"] = NOISE  # dual-signature обёртка поверх движка
     ns["N"] = N
+    ns["ARROWS"] = ARROWS
     ns.setdefault("background", background)  # есть и на fallback-движке
     return ns
 
 
 # Реэкспорт на уровне модуля: from app.xi_engine import BRACKETS, ...
 for _name, _value in eval_namespace().items():
-    # NOISE и background остаются динамическими обёртками: они обращаются к
+    # NOISE, background и ARROWS остаются динамическими обёртками: они обращаются к
     # XI в момент вызова, поэтому подмены движка/тестов видны без переимпорта.
-    if _name not in ("NOISE", "background"):
+    if _name not in ("NOISE", "background", "ARROWS"):
         globals()[_name] = _value
 
 

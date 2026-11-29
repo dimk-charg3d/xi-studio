@@ -30,8 +30,9 @@ button{cursor:pointer}
 .slide-iframe{position:absolute;left:0;top:0;width:1920px;height:1080px;border:0;transform-origin:top left;pointer-events:none}
 .arrow-preview{position:absolute;left:0;top:0;transform-origin:top left;pointer-events:none;z-index:150}
 .el-box{position:absolute;border:1px dashed rgba(139,156,255,.42);cursor:move}
-.el-box:hover{border-color:rgba(139,156,255,.45)}
-.el-box.selected{border:1px solid var(--accent)}
+.el-box.img-box{border-color:transparent}
+.el-box:hover,.el-box.img-box:hover{border-color:rgba(139,156,255,.45)}
+.el-box.selected,.el-box.img-box.selected{border:1px solid var(--accent)}
 .arrow-hit{position:absolute;left:0;top:0;transform-origin:top left;overflow:visible;pointer-events:none}
 .arrow-hit path{cursor:move}
 .handle{position:absolute;width:10px;height:10px;background:var(--accent);border:1px solid #fff}

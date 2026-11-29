@@ -20,7 +20,7 @@ function newEl(type: El['type'], x: number, y: number): El {
   if (type === 'P') return { ...base, text: 'ключевое', size: 32 }
   if (type === 'T') return { ...base, text: 'Главный тезис', size: 56 }
   if (type === 'IMG') return { ...base, text: 'assets/earth.png', w: 480, h: 300 }
-  if (type === 'ARROWS') return { ...base, text: 'M 0 0 H 300', w: 700, h: 2, color: '#8B9CFF' }
+  if (type === 'ARROWS') return { ...base, text: 'M 0 0 H 300', w: 700, h: 2, dash: '7 7', color: '#8B9CFF' }
   if (type === 'ARC') return { ...base, w: 360, h: 0, curve: -120, stroke: 2, dash: '6 6', arrowEnd: true, opacity: 1, color: '#8B9CFF' }
   return { ...base, text: '1', size: 24, w: 46, h: 46, color: '#8B9CFF' }
 }
@@ -110,7 +110,9 @@ function elToDsl(e: El): string {
     const branches = parseBranches(e.text).map(pts => pts.map(p => ({ x: p.x + e.x, y: p.y + e.y })))
     const list = branches.map(pts => q(rad > 0 ? roundedPathFromPoints(pts, rad) : pathFromPoints(pts))).join(', ')
     const col = e.color && e.color !== '#ECECF2' ? q(e.color) : 'ACC'
-    return `{ARROWS([${list}], ${col})}`
+    const da = (e.dash ?? '7 7').trim()
+    const dashArg = da !== '7 7' ? `, dash=${q(da)}` : ''
+    return `{ARROWS([${list}], ${col}${dashArg})}`
   }
   if (e.type === 'ARC') {
     const g = arcGeom(e.x, e.y, e.w, e.h, e.curve ?? -120)
@@ -401,7 +403,8 @@ export default function App() {
       if (!d) return
       const dx = (e.clientX - d.sx) / scale
       const dy = (e.clientY - d.sy) / scale
-      d.moved = true
+      if (Math.abs(e.clientX - d.sx) > 2 || Math.abs(e.clientY - d.sy) > 2) d.moved = true
+      const SNAP = 12
       if (d.kind === 'vertex') {
         const branch = d.branches[d.branchIdx] || []
         const cur = branch[d.index]
@@ -410,21 +413,27 @@ export default function App() {
         let ry = Math.round(cur.y + dy)
         const prev = branch[d.index - 1]
         const next = branch[d.index + 1]
-        if (prev && Math.abs(rx - prev.x) <= 8) rx = prev.x
-        else if (next && Math.abs(rx - next.x) <= 8) rx = next.x
-        if (prev && Math.abs(ry - prev.y) <= 8) ry = prev.y
-        else if (next && Math.abs(ry - next.y) <= 8) ry = next.y
+        if (prev && Math.abs(rx - prev.x) <= SNAP) rx = prev.x
+        else if (next && Math.abs(rx - next.x) <= SNAP) rx = next.x
+        if (prev && Math.abs(ry - prev.y) <= SNAP) ry = prev.y
+        else if (next && Math.abs(ry - next.y) <= SNAP) ry = next.y
         const nextBranches = d.branches.map((br, bi) =>
           bi === d.branchIdx ? br.map((pt, pi) => (pi === d.index ? { x: rx, y: ry } : pt)) : br
         )
         provRef.current = { id: d.id, x: d.x, y: d.y, kind: 'vertex', branches: nextBranches }
       } else if (d.kind === 'arc') {
         if (d.index === 0) {
-          const nx = Math.round(d.x + dx), ny = Math.round(d.y + dy)
-          const nw = (d.x + d.w) - nx, nh = (d.y + d.h) - ny
+          const ex = d.x + d.w, ey = d.y + d.h
+          let nx = Math.round(d.x + dx), ny = Math.round(d.y + dy)
+          if (Math.abs(nx - ex) <= SNAP) nx = ex
+          if (Math.abs(ny - ey) <= SNAP) ny = ey
+          const nw = ex - nx, nh = ey - ny
           provRef.current = { id: d.id, x: nx, y: ny, w: nw, h: nh, curve: d.curve, kind: 'arc' }
         } else if (d.index === 2) {
-          provRef.current = { id: d.id, x: d.x, y: d.y, w: Math.round(d.w + dx), h: Math.round(d.h + dy), curve: d.curve, kind: 'arc' }
+          let nw = Math.round(d.w + dx), nh = Math.round(d.h + dy)
+          if (Math.abs(nw) <= SNAP) nw = 0
+          if (Math.abs(nh) <= SNAP) nh = 0
+          provRef.current = { id: d.id, x: d.x, y: d.y, w: nw, h: nh, curve: d.curve, kind: 'arc' }
         } else {
           const g = arcGeom(d.x, d.y, d.w, d.h, d.curve)
           const px = g.vx + dx, py = g.vy + dy
@@ -561,9 +570,22 @@ export default function App() {
     e.stopPropagation()
     setSelectedId(el.id)
     const box = elBox(el)
+    let branches = el.type === 'ARROWS' ? parseBranches(el.text) : []
+    let nextBranchIdx = branchIdx
+    let nextIndex = index
+    if (kind === 'vertex' && el.type === 'ARROWS' && e.shiftKey) {
+      const src = branches[branchIdx]?.[index]
+      if (src) {
+        branches = [...branches, [{ x: src.x, y: src.y }, { x: src.x, y: src.y }]]
+        nextBranchIdx = branches.length - 1
+        nextIndex = 1
+        provRef.current = { id: el.id, x: el.x, y: el.y, kind: 'vertex', branches }
+        setProv(provRef.current)
+      }
+    }
     dragRef.current = {
       id: el.id, type: el.type, sx: e.clientX, sy: e.clientY, x: el.x, y: el.y, w: el.type === 'IMG' ? el.w : box.w, h: el.type === 'IMG' ? el.h : box.h, size: el.size, curve: el.curve ?? -120,
-      moved: false, kind, branchIdx, index, branches: el.type === 'ARROWS' ? parseBranches(el.text) : [],
+      moved: false, kind, branchIdx: nextBranchIdx, index: nextIndex, branches,
     }
   }
 
@@ -693,7 +715,7 @@ export default function App() {
                 const bh = p?.h ?? box.h
                 return (
                   <div key={el.id}
-                    className={`el-box${selectedId === el.id ? ' selected' : ''}`}
+                    className={`el-box${el.type === 'IMG' ? ' img-box' : ''}${selectedId === el.id ? ' selected' : ''}`}
                     style={{ left: origin.x * scale, top: origin.y * scale, width: Math.max(8, bw * scale), height: Math.max(8, bh * scale), zIndex: 10 + i }}
                     onPointerDown={e => startDrag(e, el)}
                     onDoubleClick={e => { e.stopPropagation(); setSelectedId(el.id) }}
@@ -805,6 +827,13 @@ export default function App() {
                     {[0, 14, 24, 40].map(rVal => (
                       <button key={rVal} className={`chip${(selected.radius || 0) === rVal ? ' active' : ''}`}
                         onClick={() => patchEl(selected.id, { radius: rVal })}>{rVal === 0 ? 'Острый' : `${rVal}px`}</button>
+                    ))}
+                  </div>
+                  <div className="field"><label>Пунктир</label><input value={selected.dash ?? '7 7'} onChange={e => patchEl(selected.id, { dash: e.target.value })} placeholder="7 7 (пусто = сплошная)" /></div>
+                  <div className="chips" style={{ marginBottom: 8 }}>
+                    {[['', 'Сплошная'], ['7 7', 'Пунктир'], ['14 8', 'Длинный'], ['2 6', 'Точки']].map(([dVal, dLbl]) => (
+                      <button key={dLbl} className={`chip${(selected.dash ?? '7 7') === dVal ? ' active' : ''}`}
+                        onClick={() => patchEl(selected.id, { dash: dVal })}>{dLbl}</button>
                     ))}
                   </div>
                   <div className="field"><label>Путь</label><textarea value={selected.text} onChange={e => patchEl(selected.id, { text: e.target.value })} /></div>
