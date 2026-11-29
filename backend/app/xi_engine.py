@@ -186,9 +186,8 @@ def settings_css(settings: dict | None) -> str:
         f".night{{background:{p['night']}}}",
         f".paper,.tint{{background:{p['paper']}}}",
         f".deep{{background:{p['deep']}}}",
-        f"{SECTION_SELECTORS['night']}{{background:{p['night']}}}",
-        f"{SECTION_SELECTORS['paper']}{{background:{p['paper']}}}",
-        f"{SECTION_SELECTORS['deep']}{{background:{p['deep']}}}",
+        # Do NOT override .night.sec-blue / .paper.sec-green etc. here:
+        # EXTRA_CSS already carries the exact original section backgrounds.
         f".night,.deep{{color:{p['fg_n']};--fg:{p['fg_n']};--bg-acc:{p['accent']}}}",
         f".paper,.tint{{color:{p['ink']};--fg:{p['ink']};--bg-acc:{p['accent_d']}}}",
         f".pw{{background:{p['fg_n']};color:{p['ink']}}}",

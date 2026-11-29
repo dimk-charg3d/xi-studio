@@ -432,20 +432,20 @@ def test_settings_css_overrides_all_selectors_and_render_keeps_originals():
         '[stroke="#0A0A10"]',
     ):
         assert selector in css, selector
-    # каждый селектор секций из EXTRA_CSS переопределён
-    for line in xi_engine.EXTRA_CSS.splitlines():
-        if not line.strip().startswith(".") or "{" not in line:
-            continue
-        for part in line.split("{", 1)[0].split(","):
-            part = part.strip()
-            if ".sec-" in part:
-                assert part in css, part
+    # Фоны секций задаются эталонным EXTRA_CSS и НЕ должны перезаписываться
+    # пользовательской палитрой: синий/зелёный остаются как в оригинале.
+    # Запрещены только переопределения ФОНА секций; шапка (.ttl) может краситься.
+    assert ".sec-blue{background" not in css and ".sec-green{background" not in css
+    assert "#0F1440" in xi_engine.EXTRA_CSS
+    assert "#09211A" in xi_engine.EXTRA_CSS
 
     html = xi_engine.render_slides_html(
         "appearance",
         [{"theme": "night", "sec": "blue", "topic": "T", "body": ""}],
         settings=settings,
     )
+    assert "#0F1440" in html  # фон sec-blue пережил settings_css
+
     for value in settings.values():
         assert value in html, value
     for token in ORIGINAL_TOKENS:

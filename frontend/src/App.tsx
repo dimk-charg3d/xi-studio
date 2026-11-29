@@ -146,14 +146,12 @@ export default function App() {
     if (!active) return
     commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, ...patch } : s) })
   }
-  const setColorMode = (sec: string, accent: string, accent_d: string) => {
-    if (!active) return
-    commit({
-      ...deck,
-      settings: { ...deck.settings, accent, accent_d },
-      slides: deck.slides.map(s => s.id === active.id ? { ...s, theme: 'night', sec } : s),
-    })
-  }
+  const baseTheme = active?.theme === 'paper' ? 'paper' : 'night'
+  const bgHex = active?.sec === 'blue'
+    ? (baseTheme === 'night' ? '#0F1440' : '#F1F2F9')
+    : active?.sec === 'green'
+      ? (baseTheme === 'night' ? '#09211A' : '#F0F5F1')
+      : (baseTheme === 'night' ? '#07080D' : '#F4F5F1')
   const patchEl = (id: string, patch: Partial<El>) => {
     if (!active) return
     commit({ ...deck, slides: deck.slides.map(s => s.id === active.id
@@ -421,15 +419,28 @@ export default function App() {
               <h3>Слайд</h3>
               <div className="field"><label>Заголовок</label><input value={active?.title || ''} onChange={e => patchSlide({ title: e.target.value })} /></div>
               <div className="field"><label>Подзаголовок</label><input value={active?.sub || ''} onChange={e => patchSlide({ sub: e.target.value })} /></div>
+              <div className="field"><label>Фон</label><input readOnly value={bgHex} style={{ color: bgHex }} /></div>
               <div className="chips">
-                <button
-                  className={`chip${active?.theme === 'night' && active?.sec === 'blue' ? ' active' : ''}`}
-                  style={{ borderLeft: '4px solid #8B9CFF', background: 'rgba(139,156,255,.14)' }}
-                  onClick={() => setColorMode('blue', '#8B9CFF', '#4B55D6')}>СИНИЙ</button>
-                <button
-                  className={`chip${active?.theme === 'night' && active?.sec === 'green' ? ' active' : ''}`}
-                  style={{ borderLeft: '4px solid #7FE0B5', background: 'rgba(127,224,181,.12)' }}
-                  onClick={() => setColorMode('green', '#7FE0B5', '#1E8E5A')}>ЗЕЛЁНЫЙ</button>
+                <button className={`chip${!active?.sec && baseTheme === 'night' ? ' active' : ''}`}
+                  style={{ borderLeft: '4px solid #07080D' }}
+                  onClick={() => patchSlide({ theme: 'night', sec: '' })}>ТЁМНАЯ</button>
+                <button className={`chip${!active?.sec && baseTheme === 'paper' ? ' active' : ''}`}
+                  style={{ borderLeft: '4px solid #F4F5F1' }}
+                  onClick={() => patchSlide({ theme: 'paper', sec: '' })}>СВЕТЛАЯ</button>
+              </div>
+              <div className="chips" style={{ marginTop: 6 }}>
+                <button className={`chip${baseTheme === 'night' && active?.sec === 'blue' ? ' active' : ''}`}
+                  style={{ borderLeft: '4px solid #0F1440', background: 'rgba(15,20,64,.55)' }}
+                  onClick={() => patchSlide({ theme: 'night', sec: 'blue' })}>СИНИЙ · ТЁМНЫЙ</button>
+                <button className={`chip${baseTheme === 'night' && active?.sec === 'green' ? ' active' : ''}`}
+                  style={{ borderLeft: '4px solid #09211A', background: 'rgba(9,33,26,.55)' }}
+                  onClick={() => patchSlide({ theme: 'night', sec: 'green' })}>ЗЕЛЁНЫЙ · ТЁМНЫЙ</button>
+                <button className={`chip${baseTheme === 'paper' && active?.sec === 'blue' ? ' active' : ''}`}
+                  style={{ borderLeft: '4px solid #F1F2F9', background: 'rgba(241,242,249,.75)', color: '#0A0A10' }}
+                  onClick={() => patchSlide({ theme: 'paper', sec: 'blue' })}>СИНИЙ · СВЕТЛЫЙ</button>
+                <button className={`chip${baseTheme === 'paper' && active?.sec === 'green' ? ' active' : ''}`}
+                  style={{ borderLeft: '4px solid #F0F5F1', background: 'rgba(240,245,241,.75)', color: '#0A0A10' }}
+                  onClick={() => patchSlide({ theme: 'paper', sec: 'green' })}>ЗЕЛЁНЫЙ · СВЕТЛЫЙ</button>
               </div>
               <div className="chips" style={{ marginTop: 8 }}>
                 {SIZES.map(([n, label]) => (
