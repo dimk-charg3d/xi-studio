@@ -220,6 +220,24 @@ def get_presets():
     return {"snippets": SNIPPETS, "archetypes": ARCHETYPES}
 
 
+@app.get("/api/assets")
+def list_assets():
+    assets_root = os.path.join(STATIC_DIR, "assets")
+    exts = (".png", ".jpg", ".jpeg", ".webp", ".svg")
+    items: list[dict[str, str]] = []
+    if os.path.isdir(assets_root):
+        for fn in sorted(os.listdir(assets_root)):
+            full = os.path.join(assets_root, fn)
+            if os.path.isfile(full) and fn.lower().endswith(exts):
+                items.append({"name": fn, "path": f"assets/{fn}", "url": f"/static/assets/{fn}"})
+        if os.path.isdir(GEN_DIR):
+            for fn in sorted(os.listdir(GEN_DIR), reverse=True)[:30]:
+                full = os.path.join(GEN_DIR, fn)
+                if os.path.isfile(full) and fn.lower().endswith(exts):
+                    items.append({"name": fn, "path": f"assets/gen/{fn}", "url": f"/static/assets/gen/{fn}"})
+    return {"items": items}
+
+
 @app.post("/api/art/process")
 async def art_process(
     file: UploadFile = File(...),

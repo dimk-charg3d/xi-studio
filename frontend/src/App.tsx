@@ -101,6 +101,7 @@ function bodyOf(s: Slide): string {
 }
 
 type Pt = { x: number; y: number }
+type AssetItem = { name: string; path: string; url: string }
 
 function parsePath(s: string): Pt[] {
   const pts: Pt[] = []
@@ -189,6 +190,9 @@ export default function App() {
   const [scale, setScale] = useState(0.5)
   const [serverId, setServerId] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
+  const [assets, setAssets] = useState<AssetItem[]>([])
+  const [artFilter, setArtFilter] = useState('two_tone_stipple')
+  const [artBusy, setArtBusy] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   type Prov = { id: string; x: number; y: number; kind?: 'move' | 'vertex'; branches?: Pt[][] }
@@ -290,6 +294,11 @@ export default function App() {
     }, 350)
     return () => clearTimeout(t)
   }, [payload, activeId])
+
+  const refreshAssets = () => {
+    fetch('/api/assets').then(r => r.json()).then(d => setAssets(d.items || [])).catch(() => {})
+  }
+  useEffect(() => { refreshAssets() }, [])
 
   useEffect(() => {
     const el = wrapRef.current
@@ -667,7 +676,59 @@ export default function App() {
                 </select></div>
               )}
               <div className="field"><label>X / Y</label><input type="number" value={selected.x} onChange={e => patchEl(selected.id, { x: +e.target.value })} /><input type="number" value={selected.y} onChange={e => patchEl(selected.id, { y: +e.target.value })} /></div>
-              {selected.type === 'IMG' && <div className="field"><label>W / H</label><input type="number" value={selected.w} onChange={e => patchEl(selected.id, { w: +e.target.value })} /><input type="number" value={selected.h} onChange={e => patchEl(selected.id, { h: +e.target.value })} /></div>}
+              {selected.type === 'IMG' && (
+                <>
+                  <div className="field"><label>W / H</label><input type="number" value={selected.w} onChange={e => patchEl(selected.id, { w: +e.target.value })} /><input type="number" value={selected.h} onChange={e => patchEl(selected.id, { h: +e.target.value })} /></div>
+                  <div className="field"><label>Фильтр</label>
+                    <select value={artFilter} onChange={e => setArtFilter(e.target.value)}>
+                      <option value="two_tone_stipple">Two-Tone Stipple</option>
+                      <option value="stipple">Stipple</option>
+                      <option value="bayer_dither">Bayer Dither</option>
+                      <option value="ascii_art">ASCII Art</option>
+                      <option value="edge_blueprint">Edge Blueprint</option>
+                      <option value="halftone">Halftone</option>
+                      <option value="grain">Grain</option>
+                    </select>
+                  </div>
+                  <div className="chips" style={{ marginTop: 4 }}>
+                    <label className="chip" style={{ cursor: 'pointer' }}>
+                      {artBusy ? 'ОБРАБОТКА…' : '+ ЗАГРУЗИТЬ И ПРОГНАТЬ'}
+                      <input type="file" accept="image/*" hidden disabled={artBusy} onChange={async e => {
+                        const f = e.target.files?.[0]
+                        if (!f) return
+                        setArtBusy(true)
+                        try {
+                          const fd = new FormData()
+                          fd.append('file', f)
+                          fd.append('filter', artFilter)
+                          fd.append('color', '#ECECF2')
+                          fd.append('accent_color', deck.settings.accent || '#8B9CFF')
+                          const r = await fetch('/api/art/process', { method: 'POST', body: fd })
+                          if (!r.ok) throw new Error(await r.text())
+                          const d = await r.json()
+                          patchEl(selected.id, { text: d.path, w: Math.min(680, d.width), h: Math.round(d.height * Math.min(680, d.width) / d.width) })
+                          refreshAssets()
+                        } catch (err) {
+                          setMsg(`Арт: ${(err as Error).message}`)
+                        } finally {
+                          setArtBusy(false)
+                          e.target.value = ''
+                        }
+                      }} />
+                    </label>
+                  </div>
+                  <div className="asset-grid">
+                    {assets.map(a => (
+                      <button key={a.path} className={`asset-item${selected.text === a.path ? ' active' : ''}`}
+                        title={a.path}
+                        onClick={() => patchEl(selected.id, { text: a.path })}>
+                        <img src={a.url} alt={a.name} loading="lazy" />
+                        <span>{a.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               <div className="note">Клик по пустому месту слайда — вернуться к настройкам слайда.</div>
             </div>
           ) : (
