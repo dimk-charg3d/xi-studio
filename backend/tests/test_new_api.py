@@ -97,6 +97,7 @@ def test_deck_settings_round_trip(isolated):
         "seed": 7,
         "color": "accent",
         "opacity": 0.42,
+        "cell": 12,
     }
     created = client.post(
         "/api/decks",
@@ -528,6 +529,7 @@ def test_preview_pdf_forward_settings_parity(monkeypatch, tmp_path):
         "seed": 11,
         "color": "fg",
         "opacity": 0.6,
+        "cell": 12,
     }
     payload = {
         "title": "Deck",

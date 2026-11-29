@@ -243,7 +243,7 @@ def NOISE(*args: Any, **kwargs: Any) -> str:
     return getattr(XI, "SVG")(rects)
 
 
-_BG_PARAM_KEYS = ("kind", "theme", "seed", "intensity", "color", "opacity")
+_BG_PARAM_KEYS = ("kind", "theme", "seed", "intensity", "color", "opacity", "cell")
 
 
 def background(*args: Any, **kwargs: Any) -> str:

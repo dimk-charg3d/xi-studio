@@ -142,11 +142,13 @@ class BackgroundEffect(BaseModel):
         "waves",
         "orbit",
         "wash",
+        "pixels",
     ] = "none"
     intensity: float = Field(0.5, ge=0, le=1)
     seed: int = 0
     color: Literal["accent", "fg"] | None = None
     opacity: float = Field(1.0, ge=0, le=1)
+    cell: int = Field(12, ge=4, le=64)
 
 
 class SlideItem(BaseModel):

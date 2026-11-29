@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'N'
 type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number }
-type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg' }
+type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg'; cell: number }
 type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; elements: El[]; bg: Bg }
 type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
 
@@ -13,7 +13,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   accent: '#8B9CFF', accent_d: '#4B55D6', ink: '#0A0A10', paper: '#F4F5F1',
   night: '#07080D', deep: '#15183D', fg_n: '#ECECF2',
 }
-const bg0 = (): Bg => ({ enabled: false, kind: 'none', intensity: 0.5, opacity: 1, seed: 7, color: 'accent' })
+const bg0 = (): Bg => ({ enabled: false, kind: 'none', intensity: 0.5, opacity: 1, seed: 7, color: 'accent', cell: 12 })
 
 function newEl(type: El['type'], x: number, y: number): El {
   const base: El = { id: uid(), type, text: '', x, y, size: 32, style: 'pa', w: 420, h: 260 }
@@ -73,11 +73,11 @@ function elBox(e: El) {
 const TEXTURES: [string, string][] = [
   ['none', 'НЕТ'], ['noise', 'ШУМ'], ['halftone', 'ПОЛУТОН'],
   ['waves', 'ВОЛНЫ'], ['orbit', 'ОРБИТЫ'], ['wash', 'ЗАЛИВКА'],
+  ['pixels', 'ПИКСЕЛИ'],
 ]
 const PARTICLES: [string, string][] = [
   ['particles', 'ЧАСТИЦЫ'], ['stars', 'ЗВЁЗДЫ'], ['twinkle', 'МЕРЦАНИЕ'],
 ]
-const isParticle = (k: string) => PARTICLES.some(([v]) => v === k)
 
 const TOOLS: [Tool, string, string][] = [
   ['select', '⌖', 'ВЫБРАТЬ'], ['P', '▬', 'ПЛАШКА'], ['T', 'T', 'ТЕКСТ'],
@@ -318,7 +318,6 @@ export default function App() {
   }
 
   const bg = active?.bg || bg0()
-  const particleOn = isParticle(bg.kind)
 
   return (
     <div className="app">
@@ -455,33 +454,25 @@ export default function App() {
           )}
 
           <div className="section">
-            <h3>Текстура фона</h3>
+            <h3>Фон · процедурная генерация</h3>
             <div className="chips">
-              {TEXTURES.map(([k, label]) => (
-                <button key={k} className={`chip${!particleOn && bg.kind === k && bg.enabled ? ' active' : ''}`}
+              {[...TEXTURES, ...PARTICLES].map(([k, label]) => (
+                <button key={k} className={`chip${bg.kind === k && bg.enabled ? ' active' : ''}`}
                   onClick={() => patchBg({ enabled: k !== 'none', kind: k })}>{label}</button>
               ))}
             </div>
             <div className="field"><label>Яркость</label><input className="range" type="range" min="0" max="1" step="0.05" value={bg.opacity} onChange={e => patchBg({ opacity: +e.target.value })} /></div>
             <div className="field"><label>Плотность</label><input className="range" type="range" min="0" max="1" step="0.05" value={bg.intensity} onChange={e => patchBg({ intensity: +e.target.value })} /></div>
-          </div>
-
-          <div className="section">
-            <h3>Частицы</h3>
-            <div className="chips">
-              <button className={`chip${particleOn && bg.enabled ? ' active' : ''}`}
-                onClick={() => patchBg({ enabled: !bg.enabled || !particleOn, kind: particleOn ? bg.kind : 'particles' })}>
-                {particleOn && bg.enabled ? 'ВКЛ' : 'ВЫКЛ'}
-              </button>
-              {PARTICLES.map(([k, label]) => (
-                <button key={k} className={`chip${particleOn && bg.kind === k && bg.enabled ? ' active' : ''}`}
-                  onClick={() => patchBg({ enabled: true, kind: k })}>{label}</button>
-              ))}
-            </div>
-            <div className="field"><label>Яркость</label><input className="range" type="range" min="0" max="1" step="0.05" value={bg.opacity} onChange={e => patchBg({ opacity: +e.target.value })} /></div>
-            <div className="field"><label>Плотность</label><input className="range" type="range" min="0" max="1" step="0.05" value={bg.intensity} onChange={e => patchBg({ intensity: +e.target.value })} /></div>
+            {bg.kind === 'pixels' && (
+              <div className="field"><label>Пиксель</label><input className="range" type="range" min="4" max="64" step="2" value={bg.cell} onChange={e => patchBg({ cell: +e.target.value })} /><span className="note">{bg.cell}px</span></div>
+            )}
             <div className="field"><label>Зерно</label><input type="number" value={bg.seed} onChange={e => patchBg({ seed: +e.target.value || 0 })} /><button className="chip" onClick={() => patchBg({ seed: Math.floor(Math.random() * 99999) })}>RAND</button></div>
-            <div className="note">Текстура и частицы — разные режимы одного слоя фона.</div>
+            <div className="field"><label>Цвет</label>
+              <select value={bg.color} onChange={e => patchBg({ color: e.target.value as 'accent' | 'fg' })}>
+                <option value="accent">акцент</option><option value="fg">основной</option>
+              </select>
+            </div>
+            <div className="note">Все эффекты детерминированы: seed + параметры дают одинаковый результат в превью и PDF.</div>
           </div>
         </div>
       </div>
