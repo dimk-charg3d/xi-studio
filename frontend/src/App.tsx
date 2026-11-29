@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'N'
-type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; color: string; outline: boolean; stroke: number; frame: boolean }
+type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string }
 type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg'; cell: number }
 type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; elements: El[]; bg: Bg }
 type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
@@ -16,7 +16,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
 const bg0 = (): Bg => ({ enabled: false, kind: 'none', intensity: 0.5, opacity: 1, seed: 7, color: 'accent', cell: 12 })
 
 function newEl(type: El['type'], x: number, y: number): El {
-  const base: El = { id: uid(), type, text: '', x, y, size: 32, style: 'pa', w: 420, h: 260, color: '#ECECF2', outline: false, stroke: 2, frame: false }
+  const base: El = { id: uid(), type, text: '', x, y, size: 32, style: 'pa', w: 420, h: 260, color: '#ECECF2', outline: false, stroke: 2, frame: false, frameColor: '#8B9CFF', frameNoFill: true, frameFill: '#161A33' }
   if (type === 'P') return { ...base, text: 'ключевое', size: 32 }
   if (type === 'T') return { ...base, text: 'Главный тезис', size: 56 }
   if (type === 'IMG') return { ...base, text: 'assets/earth.png', w: 480, h: 300 }
@@ -45,9 +45,16 @@ function loadDeck(): Deck {
         d.settings = { ...DEFAULT_SETTINGS, ...(d.settings || {}) }
         d.slides = d.slides.map(s => ({
           ...s,
-          bg: { ...bg0(), ...(s.bg || {}) },
+          bg: { ...bg0(), ...(s.bg || {}), color: (s.bg?.color === 'fg' ? 'fg' : 'accent') },
           elements: (s.elements || []).map(e => ({
-            ...e, color: e.color || '#ECECF2', outline: !!e.outline, stroke: e.stroke || 2, frame: !!e.frame,
+            ...e,
+            color: e.color || '#ECECF2',
+            outline: false,
+            stroke: e.stroke || 2,
+            frame: !!e.frame,
+            frameColor: e.frameColor || '#8B9CFF',
+            frameNoFill: e.frameNoFill ?? true,
+            frameFill: e.frameFill || '#161A33',
           })),
         }))
         return d
@@ -61,8 +68,10 @@ function elToDsl(e: El): string {
   if (e.type === 'P') return `{P(${q(e.text)}, '${e.style}', ${e.size}, ${e.x}, ${e.y})}`
   if (e.type === 'T') {
     let css = `color:${e.color};`
-    if (e.frame) css += 'display:inline-block;border:2px solid ' + e.color + ';border-radius:8px;padding:4px 14px;'
-    if (e.outline) css += `-webkit-text-stroke:${e.stroke}px ${e.color};color:transparent;`
+    if (e.frame) {
+      const bgCss = e.frameNoFill ? 'transparent' : (e.frameFill || '#161A33')
+      css += `display:inline-block;border:2px solid ${e.frameColor || e.color};background:${bgCss};border-radius:8px;padding:4px 14px;`
+    }
     return `{T(${e.x}, ${e.y}, ${q(e.text)}, ${e.size}, extra='${css}', cls="w")}`
   }
   if (e.type === 'IMG') return `{IMG(${q(e.text)}, ${e.x}, ${e.y}, w=${e.w}, h=${e.h})}`
@@ -104,15 +113,6 @@ function pathFromPoints(pts: Pt[]): string {
     out += a.y === b.y ? ` H${b.x}` : a.x === b.x ? ` V${b.y}` : ` L${b.x} ${b.y}`
   }
   return out
-}
-
-function arrowRect(e: El) {
-  const pts = parsePath(e.text)
-  const xs = [0, ...pts.map(p => p.x)]
-  const ys = [0, ...pts.map(p => p.y)]
-  const minX = Math.min(...xs), maxX = Math.max(...xs)
-  const minY = Math.min(...ys), maxY = Math.max(...ys)
-  return { x: e.x + minX, y: e.y + minY, w: Math.max(8, maxX - minX), h: Math.max(8, maxY - minY) }
 }
 
 function elBox(e: El) {
@@ -466,24 +466,29 @@ export default function App() {
               {active?.elements.map((el, i) => {
                 const p = prov?.id === el.id ? prov : null
                 const origin = p || el
-                const arrowBox = el.type === 'ARROWS'
-                  ? arrowRect({ ...el, x: origin.x, y: origin.y })
-                  : null
-                const box = arrowBox || elBox(el)
-                const left = arrowBox ? arrowBox.x : origin.x
-                const top = arrowBox ? arrowBox.y : origin.y
+                if (el.type === 'ARROWS') {
+                  const abs = (p?.points || parsePath(el.text))
+                    .map(pt => ({ x: origin.x + pt.x, y: origin.y + pt.y }))
+                  return (
+                    <svg key={el.id} className="arrow-hit" width="1920" height="1080"
+                      style={{ transform: `scale(${scale})`, zIndex: 100 - i }}>
+                      <path d={pathFromPoints(abs)} stroke="transparent" strokeWidth="14" fill="none"
+                        pointerEvents="stroke"
+                        onPointerDown={e => startDrag(e, el)}
+                        onDoubleClick={e => { e.stopPropagation(); setSelectedId(el.id); insertArrowVertex(el, e) }}
+                        onClick={e => e.stopPropagation()} />
+                    </svg>
+                  )
+                }
+                const box = elBox(el)
                 return (
                   <div key={el.id}
                     className={`el-box${selectedId === el.id ? ' selected' : ''}`}
-                    style={{ left: left * scale, top: top * scale, width: Math.max(8, box.w * scale), height: Math.max(8, box.h * scale), zIndex: 100 - i }}
+                    style={{ left: origin.x * scale, top: origin.y * scale, width: Math.max(8, box.w * scale), height: Math.max(8, box.h * scale), zIndex: 100 - i }}
                     onPointerDown={e => startDrag(e, el)}
-                    onDoubleClick={e => {
-                      e.stopPropagation()
-                      setSelectedId(el.id)
-                      if (el.type === 'ARROWS') insertArrowVertex(el, e)
-                    }}
+                    onDoubleClick={e => { e.stopPropagation(); setSelectedId(el.id) }}
                     onClick={e => e.stopPropagation()}>
-                    {selectedId === el.id && el.type !== 'ARROWS' && <><span className="handle nw" /><span className="handle se" /></>}
+                    {selectedId === el.id && <><span className="handle nw" /><span className="handle se" /></>}
                   </div>
                 )
               })}
@@ -541,9 +546,14 @@ export default function App() {
                     <input type="color" value={selected.color} onChange={e => patchEl(selected.id, { color: e.target.value })} />
                   </div>
                   <div className="field"><label>Рамка</label><input type="checkbox" checked={selected.frame} onChange={e => patchEl(selected.id, { frame: e.target.checked })} /></div>
-                  <div className="field"><label>Контур</label><input type="checkbox" checked={selected.outline} onChange={e => patchEl(selected.id, { outline: e.target.checked })} /></div>
-                  {selected.outline && (
-                    <div className="field"><label>Толщина</label><input className="range" type="range" min="1" max="6" step="0.5" value={selected.stroke} onChange={e => patchEl(selected.id, { stroke: +e.target.value })} /></div>
+                  {selected.frame && (
+                    <>
+                      <div className="field"><label>Цвет рамки</label><input type="color" value={selected.frameColor || '#8B9CFF'} onChange={e => patchEl(selected.id, { frameColor: e.target.value })} /></div>
+                      <div className="field"><label>Без заливки</label><input type="checkbox" checked={selected.frameNoFill} onChange={e => patchEl(selected.id, { frameNoFill: e.target.checked })} /></div>
+                      {!selected.frameNoFill && (
+                        <div className="field"><label>Заливка</label><input type="color" value={selected.frameFill || '#161A33'} onChange={e => patchEl(selected.id, { frameFill: e.target.value })} /></div>
+                      )}
+                    </>
                   )}
                 </>
               )}
@@ -557,6 +567,7 @@ export default function App() {
               <div className="note">Клик по пустому месту слайда — вернуться к настройкам слайда.</div>
             </div>
           ) : (
+            <>
             <div className="section">
               <h3>Слайд</h3>
               <div className="field"><label>Заголовок</label><input value={active?.title || ''} onChange={e => patchSlide({ title: e.target.value })} /></div>
@@ -594,29 +605,30 @@ export default function App() {
               </div>
               <div className="note">Размер задаёт новые плашки и текст. Цвета — как в оригинальной XI-колоде.</div>
             </div>
-          )}
 
-          <div className="section">
-            <h3>Фон · процедурная генерация</h3>
-            <div className="chips">
-              {[...TEXTURES, ...PARTICLES].map(([k, label]) => (
-                <button key={k} className={`chip${bg.kind === k && bg.enabled ? ' active' : ''}`}
-                  onClick={() => patchBg({ enabled: k !== 'none', kind: k })}>{label}</button>
-              ))}
+            <div className="section">
+              <h3>Фон · процедурная генерация</h3>
+              <div className="chips">
+                {[...TEXTURES, ...PARTICLES].map(([k, label]) => (
+                  <button key={k} className={`chip${bg.kind === k && bg.enabled ? ' active' : ''}`}
+                    onClick={() => patchBg({ enabled: k !== 'none', kind: k })}>{label}</button>
+                ))}
+              </div>
+              <div className="field"><label>Яркость</label><input className="range" type="range" min="0" max="1" step="0.05" value={bg.opacity} onChange={e => patchBg({ opacity: +e.target.value })} /></div>
+              <div className="field"><label>Плотность</label><input className="range" type="range" min="0" max="1" step="0.05" value={bg.intensity} onChange={e => patchBg({ intensity: +e.target.value })} /></div>
+              {bg.kind === 'pixels' && (
+                <div className="field"><label>Пиксель</label><input className="range" type="range" min="4" max="64" step="2" value={bg.cell} onChange={e => patchBg({ cell: +e.target.value })} /><span className="note">{bg.cell}px</span></div>
+              )}
+              <div className="field"><label>Зерно</label><input type="number" value={bg.seed} onChange={e => patchBg({ seed: +e.target.value || 0 })} /><button className="chip" onClick={() => patchBg({ seed: Math.floor(Math.random() * 99999) })}>RAND</button></div>
+              <div className="field"><label>Цвет</label>
+                <select value={bg.color} onChange={e => patchBg({ color: e.target.value as 'accent' | 'fg' })}>
+                  <option value="accent">акцент</option><option value="fg">основной</option>
+                </select>
+              </div>
+              <div className="note">Все эффекты детерминированы: seed + параметры дают одинаковый результат в превью и PDF.</div>
             </div>
-            <div className="field"><label>Яркость</label><input className="range" type="range" min="0" max="1" step="0.05" value={bg.opacity} onChange={e => patchBg({ opacity: +e.target.value })} /></div>
-            <div className="field"><label>Плотность</label><input className="range" type="range" min="0" max="1" step="0.05" value={bg.intensity} onChange={e => patchBg({ intensity: +e.target.value })} /></div>
-            {bg.kind === 'pixels' && (
-              <div className="field"><label>Пиксель</label><input className="range" type="range" min="4" max="64" step="2" value={bg.cell} onChange={e => patchBg({ cell: +e.target.value })} /><span className="note">{bg.cell}px</span></div>
-            )}
-            <div className="field"><label>Зерно</label><input type="number" value={bg.seed} onChange={e => patchBg({ seed: +e.target.value || 0 })} /><button className="chip" onClick={() => patchBg({ seed: Math.floor(Math.random() * 99999) })}>RAND</button></div>
-            <div className="field"><label>Цвет</label>
-              <select value={bg.color} onChange={e => patchBg({ color: e.target.value as 'accent' | 'fg' })}>
-                <option value="accent">акцент</option><option value="fg">основной</option>
-              </select>
-            </div>
-            <div className="note">Все эффекты детерминированы: seed + параметры дают одинаковый результат в превью и PDF.</div>
-          </div>
+            </>
+          )}
         </div>
       </div>
     </div>
