@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'N'
-type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number }
+type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; color: string; outline: boolean; stroke: number; frame: boolean }
 type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg'; cell: number }
 type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; elements: El[]; bg: Bg }
 type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
@@ -16,7 +16,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
 const bg0 = (): Bg => ({ enabled: false, kind: 'none', intensity: 0.5, opacity: 1, seed: 7, color: 'accent', cell: 12 })
 
 function newEl(type: El['type'], x: number, y: number): El {
-  const base: El = { id: uid(), type, text: '', x, y, size: 32, style: 'pa', w: 420, h: 260 }
+  const base: El = { id: uid(), type, text: '', x, y, size: 32, style: 'pa', w: 420, h: 260, color: '#ECECF2', outline: false, stroke: 2, frame: false }
   if (type === 'P') return { ...base, text: 'ключевое', size: 32 }
   if (type === 'T') return { ...base, text: 'Главный тезис', size: 56 }
   if (type === 'IMG') return { ...base, text: 'assets/earth.png', w: 480, h: 300 }
@@ -43,7 +43,13 @@ function loadDeck(): Deck {
       const d = JSON.parse(raw) as Deck
       if (d?.slides?.length) {
         d.settings = { ...DEFAULT_SETTINGS, ...(d.settings || {}) }
-        d.slides = d.slides.map(s => ({ ...s, bg: { ...bg0(), ...(s.bg || {}) }, elements: s.elements || [] }))
+        d.slides = d.slides.map(s => ({
+          ...s,
+          bg: { ...bg0(), ...(s.bg || {}) },
+          elements: (s.elements || []).map(e => ({
+            ...e, color: e.color || '#ECECF2', outline: !!e.outline, stroke: e.stroke || 2, frame: !!e.frame,
+          })),
+        }))
         return d
       }
     }
@@ -53,14 +59,60 @@ function loadDeck(): Deck {
 
 function elToDsl(e: El): string {
   if (e.type === 'P') return `{P(${q(e.text)}, '${e.style}', ${e.size}, ${e.x}, ${e.y})}`
-  if (e.type === 'T') return `{T(${e.x}, ${e.y}, ${q(e.text)}, ${e.size}, cls="w")}`
+  if (e.type === 'T') {
+    let css = `color:${e.color};`
+    if (e.frame) css += 'display:inline-block;border:2px solid ' + e.color + ';border-radius:8px;padding:4px 14px;'
+    if (e.outline) css += `-webkit-text-stroke:${e.stroke}px ${e.color};color:transparent;`
+    return `{T(${e.x}, ${e.y}, ${q(e.text)}, ${e.size}, extra='${css}', cls="w")}`
+  }
   if (e.type === 'IMG') return `{IMG(${q(e.text)}, ${e.x}, ${e.y}, w=${e.w}, h=${e.h})}`
-  if (e.type === 'ARROWS') return `{ARROWS([${q(e.text)}], col=ACC)}`
+  if (e.type === 'ARROWS') {
+    const pts = parsePath(e.text).map(p => ({ x: p.x + e.x, y: p.y + e.y }))
+    return `{ARROWS([${q(pathFromPoints(pts))}], ACC)}`
+  }
   return `{N(${e.x}, ${e.y}, ${q(e.text)})}`
 }
 
 function bodyOf(s: Slide): string {
   return s.elements.map(elToDsl).join('\n')
+}
+
+type Pt = { x: number; y: number }
+
+function parsePath(s: string): Pt[] {
+  const pts: Pt[] = []
+  let cur: Pt = { x: 0, y: 0 }
+  const re = /([MHV])\s*(-?\d+(?:\.\d+)?)(?:\s+(-?\d+(?:\.\d+)?))?/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(s || ''))) {
+    const a = Number(m[2])
+    const b = m[3] != null ? Number(m[3]) : null
+    if (m[1] === 'M' && b != null) cur = { x: a, y: b }
+    else if (m[1] === 'H') cur = { x: a, y: cur.y }
+    else if (m[1] === 'V') cur = { x: cur.x, y: a }
+    else continue
+    pts.push({ ...cur })
+  }
+  return pts.length ? pts : [{ x: 0, y: 0 }, { x: 400, y: 0 }]
+}
+
+function pathFromPoints(pts: Pt[]): string {
+  if (!pts.length) return 'M 0 0'
+  let out = `M${pts[0].x} ${pts[0].y}`
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i]
+    out += a.y === b.y ? ` H${b.x}` : a.x === b.x ? ` V${b.y}` : ` L${b.x} ${b.y}`
+  }
+  return out
+}
+
+function arrowRect(e: El) {
+  const pts = parsePath(e.text)
+  const xs = [0, ...pts.map(p => p.x)]
+  const ys = [0, ...pts.map(p => p.y)]
+  const minX = Math.min(...xs), maxX = Math.max(...xs)
+  const minY = Math.min(...ys), maxY = Math.max(...ys)
+  return { x: e.x + minX, y: e.y + minY, w: Math.max(8, maxX - minX), h: Math.max(8, maxY - minY) }
 }
 
 function elBox(e: El) {
@@ -117,9 +169,10 @@ export default function App() {
   const [msg, setMsg] = useState('')
   const stageRef = useRef<HTMLDivElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
-  const dragRef = useRef<{ id: string; sx: number; sy: number; x: number; y: number; moved: boolean } | null>(null)
-  const provRef = useRef<{ id: string; x: number; y: number } | null>(null)
-  const [prov, setProv] = useState<{ id: string; x: number; y: number } | null>(null)
+  type Prov = { id: string; x: number; y: number; kind?: 'move' | 'vertex'; points?: Pt[] }
+  const dragRef = useRef<{ id: string; sx: number; sy: number; x: number; y: number; moved: boolean; kind: 'move' | 'vertex'; index: number; points: Pt[] } | null>(null)
+  const provRef = useRef<Prov | null>(null)
+  const [prov, setProv] = useState<Prov | null>(null)
 
   const active = deck.slides.find(s => s.id === activeId) || deck.slides[0]
   const selected = active?.elements.find(e => e.id === selectedId) || null
@@ -230,10 +283,29 @@ export default function App() {
     const move = (e: PointerEvent) => {
       const d = dragRef.current
       if (!d) return
-      const x = Math.round(d.x + (e.clientX - d.sx) / scale)
-      const y = Math.round(d.y + (e.clientY - d.sy) / scale)
+      const dx = (e.clientX - d.sx) / scale
+      const dy = (e.clientY - d.sy) / scale
       d.moved = true
-      provRef.current = { id: d.id, x, y }
+      if (d.kind === 'vertex' && d.points[d.index]) {
+        const cur = d.points[d.index]
+        const prev = d.points[d.index - 1]
+        const next = d.points[d.index + 1]
+        let axis: 'h' | 'v'
+        if (prev?.y === cur.y || next?.y === cur.y) axis = 'v'
+        else axis = 'h'
+        const absX = axis === 'h' ? d.x + cur.x + dx : d.x + cur.x
+        const absY = axis === 'v' ? d.y + cur.y + dy : d.y + cur.y
+        const rel = { x: Math.round(absX - d.x), y: Math.round(absY - d.y) }
+        const pts = d.points.map((p, i) => i === d.index ? rel : p)
+        provRef.current = { id: d.id, x: d.x, y: d.y, kind: 'vertex', points: pts }
+      } else {
+        provRef.current = {
+          id: d.id,
+          x: Math.round(d.x + dx),
+          y: Math.round(d.y + dy),
+          kind: 'move',
+        }
+      }
       setProv(provRef.current)
     }
     const up = () => {
@@ -243,7 +315,9 @@ export default function App() {
       dragRef.current = null
       provRef.current = null
       setProv(null)
-      if (d.moved && p) patchEl(d.id, { x: p.x, y: p.y })
+      if (!d.moved || !p) return
+      if (d.kind === 'vertex' && p.points) patchEl(d.id, { text: pathFromPoints(p.points) })
+      else patchEl(d.id, { x: p.x, y: p.y })
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -270,10 +344,11 @@ export default function App() {
     const y = Math.round((e.clientY - r.top) / scale)
     if (tool === 'ARROWS') {
       if (!arrowStart) { setArrowStart({ x, y }); setMsg(`Старт шины: (${x}, ${y}) — кликни конечную точку`); return }
-      const path = `M ${arrowStart.x} ${arrowStart.y} H ${x} V ${y}`
+      const dx = x - arrowStart.x, dy = y - arrowStart.y
       const el: El = {
-        ...newEl('ARROWS', arrowStart.x, arrowStart.y), text: path,
-        w: Math.abs(x - arrowStart.x), h: Math.abs(y - arrowStart.y),
+        ...newEl('ARROWS', arrowStart.x, arrowStart.y),
+        text: pathFromPoints([{ x: 0, y: 0 }, { x: dx, y: 0 }, { x: dx, y: dy }]),
+        w: Math.abs(dx), h: Math.abs(dy),
       }
       if (active) {
         commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, elements: [...s.elements, el] } : s) })
@@ -284,16 +359,46 @@ export default function App() {
     }
     addEl(tool, x, y)
   }
+  const insertArrowVertex = (el: El, e: React.MouseEvent) => {
+    if (el.type !== 'ARROWS' || !stageRef.current) return
+    const r = stageRef.current.getBoundingClientRect()
+    const px = (e.clientX - r.left) / scale
+    const py = (e.clientY - r.top) / scale
+    const pts = parsePath(el.text)
+    let best = 0
+    let bestD = Infinity
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1]
+      const dx = b.x - a.x, dy = b.y - a.y
+      const len2 = dx * dx + dy * dy
+      const t = len2 ? Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / len2)) : 0
+      const d = Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy))
+      if (d < bestD) { bestD = d; best = i }
+    }
+    const a = pts[best], b = pts[best + 1]
+    const p: Pt = a.y === b.y
+      ? { x: Math.round(px), y: a.y }
+      : a.x === b.x
+        ? { x: a.x, y: Math.round(py) }
+        : { x: Math.round(px), y: Math.round(py) }
+    const next = pts.slice()
+    next.splice(best + 1, 0, p)
+    patchEl(el.id, { text: pathFromPoints(next) })
+  }
+
   const onStageMove = (e: React.MouseEvent) => {
     if (!arrowStart || !stageRef.current) return
     const r = stageRef.current.getBoundingClientRect()
     setCursor({ x: Math.round((e.clientX - r.left) / scale), y: Math.round((e.clientY - r.top) / scale) })
   }
-  const startDrag = (e: React.PointerEvent, el: El) => {
+  const startDrag = (e: React.PointerEvent, el: El, kind: 'move' | 'vertex' = 'move', index = -1) => {
     if (tool !== 'select') return
     e.stopPropagation()
     setSelectedId(el.id)
-    dragRef.current = { id: el.id, sx: e.clientX, sy: e.clientY, x: el.x, y: el.y, moved: false }
+    dragRef.current = {
+      id: el.id, sx: e.clientX, sy: e.clientY, x: el.x, y: el.y,
+      moved: false, kind, index, points: el.type === 'ARROWS' ? parsePath(el.text) : [],
+    }
   }
 
   const save = async () => {
@@ -359,21 +464,41 @@ export default function App() {
                 </svg>
               )}
               {active?.elements.map((el, i) => {
-                const box = elBox(el)
-                const pos = prov?.id === el.id ? prov : el
+                const p = prov?.id === el.id ? prov : null
+                const origin = p || el
+                const arrowBox = el.type === 'ARROWS'
+                  ? arrowRect({ ...el, x: origin.x, y: origin.y })
+                  : null
+                const box = arrowBox || elBox(el)
+                const left = arrowBox ? arrowBox.x : origin.x
+                const top = arrowBox ? arrowBox.y : origin.y
                 return (
                   <div key={el.id}
                     className={`el-box${selectedId === el.id ? ' selected' : ''}`}
-                    style={{ left: pos.x * scale, top: pos.y * scale, width: Math.max(8, box.w * scale), height: Math.max(8, box.h * scale), zIndex: 100 - i }}
-                    title={`${el.type} · ${el.text}`}
+                    style={{ left: left * scale, top: top * scale, width: Math.max(8, box.w * scale), height: Math.max(8, box.h * scale), zIndex: 100 - i }}
                     onPointerDown={e => startDrag(e, el)}
-                    onDoubleClick={e => { e.stopPropagation(); setSelectedId(el.id) }}
+                    onDoubleClick={e => {
+                      e.stopPropagation()
+                      setSelectedId(el.id)
+                      if (el.type === 'ARROWS') insertArrowVertex(el, e)
+                    }}
                     onClick={e => e.stopPropagation()}>
-                    <span className="el-tag">{el.type} · {el.text.slice(0, 18)}</span>
-                    {selectedId === el.id && <><span className="handle nw" /><span className="handle se" /></>}
+                    {selectedId === el.id && el.type !== 'ARROWS' && <><span className="handle nw" /><span className="handle se" /></>}
                   </div>
                 )
               })}
+              {selected && selected.type === 'ARROWS' && (() => {
+                const p = prov?.id === selected.id ? prov : null
+                const origin = p || selected
+                const pts = p?.points || parsePath(selected.text)
+                return pts.map((pt, i) => (
+                  <span key={i}
+                    className="vertex-handle"
+                    style={{ left: (origin.x + pt.x) * scale, top: (origin.y + pt.y) * scale }}
+                    onPointerDown={e => startDrag(e, selected, 'vertex', i)}
+                    onClick={e => e.stopPropagation()} />
+                ))
+              })()}
             </div>
           </div>
           <div className="slides">
@@ -404,6 +529,24 @@ export default function App() {
               </div>
               <div className="field"><label>Текст</label><textarea value={selected.text} onChange={e => patchEl(selected.id, { text: e.target.value })} /></div>
               <div className="field"><label>Размер</label><input type="number" value={selected.size} onChange={e => patchEl(selected.id, { size: +e.target.value || 32 })} /></div>
+              {selected.type === 'T' && (
+                <>
+                  <div className="field"><label>Цвет</label>
+                    <select value={selected.color} onChange={e => patchEl(selected.id, { color: e.target.value })}>
+                      <option value="#ECECF2">Белый</option>
+                      <option value="#0A0A10">Чёрный</option>
+                      <option value="#8B9CFF">Акцент</option>
+                      <option value="#7FE0B5">Зелёный</option>
+                    </select>
+                    <input type="color" value={selected.color} onChange={e => patchEl(selected.id, { color: e.target.value })} />
+                  </div>
+                  <div className="field"><label>Рамка</label><input type="checkbox" checked={selected.frame} onChange={e => patchEl(selected.id, { frame: e.target.checked })} /></div>
+                  <div className="field"><label>Контур</label><input type="checkbox" checked={selected.outline} onChange={e => patchEl(selected.id, { outline: e.target.checked })} /></div>
+                  {selected.outline && (
+                    <div className="field"><label>Толщина</label><input className="range" type="range" min="1" max="6" step="0.5" value={selected.stroke} onChange={e => patchEl(selected.id, { stroke: +e.target.value })} /></div>
+                  )}
+                </>
+              )}
               {selected.type === 'P' && (
                 <div className="field"><label>Стиль</label><select value={selected.style} onChange={e => patchEl(selected.id, { style: e.target.value })}>
                   <option value="pa">Акцент</option><option value="pk">Чёрная</option><option value="pw">Белая</option><option value="po">Обводка</option>

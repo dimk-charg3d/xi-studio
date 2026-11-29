@@ -32,10 +32,10 @@ button{cursor:pointer}
 .el-box{position:absolute;border:1px dashed rgba(139,156,255,.42);cursor:move}
 .el-box:hover{border-color:var(--accent);background:rgba(139,156,255,.08)}
 .el-box.selected{border:1px solid var(--accent);background:rgba(139,156,255,.12)}
-.el-tag{position:absolute;left:0;top:-14px;color:var(--accent);font-size:9px;white-space:nowrap;background:#0A0C16;padding:0 3px}
 .handle{position:absolute;width:8px;height:8px;background:var(--accent);border:1px solid #fff}
 .handle.nw{left:0;top:0;transform:translate(-50%,-50%)}
 .handle.se{right:0;bottom:0;transform:translate(50%,50%)}
+.vertex-handle{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--accent);border:2px solid #0A0A10;z-index:160;cursor:move}
 .inspector{width:330px;border-left:1px solid var(--line);background:#0C0F1C;display:flex;flex-direction:column;overflow:auto}
 .section{padding:10px;border-bottom:1px solid var(--line)}
 .section h3{margin:0 0 8px;font-size:10px;letter-spacing:.14em;color:var(--accent);font-weight:500;text-transform:uppercase}
