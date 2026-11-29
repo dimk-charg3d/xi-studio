@@ -147,7 +147,6 @@ const TOOLS: [Tool, string, string][] = [
   ['select', '⌖', 'ВЫБРАТЬ'], ['P', '▬', 'ПЛАШКА'], ['T', 'T', 'ТЕКСТ'],
   ['IMG', '▣', 'КАРТИНКА'], ['ARROWS', '→', 'СТРЕЛКА'], ['N', '1', 'НОМЕР'],
 ]
-const SIZES: [number, string][] = [[24, 'S'], [40, 'M'], [64, 'L'], [120, 'XL'], [200, 'XXL']]
 const PALETTE: [string, string, string][] = [
   ['СИНИЙ', '#8B9CFF', '#4B55D6'],
   ['ЗЕЛЁНЫЙ', '#7FE0B5', '#1E8E5A'],
@@ -172,7 +171,6 @@ export default function App() {
   const [activeId, setActiveId] = useState(() => loadDeck().slides[0]?.id || '')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tool, setTool] = useState<Tool>('select')
-  const [sizePreset, setSizePreset] = useState(64)
   const [arrowStart, setArrowStart] = useState<{ x: number; y: number } | null>(null)
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
   const [html, setHtml] = useState('')
@@ -229,7 +227,7 @@ export default function App() {
   const addEl = (type: El['type'], x: number, y: number) => {
     if (!active) return
     const base = newEl(type, x, y)
-    const el = type === 'P' || type === 'T' ? { ...base, size: sizePreset } : base
+    const el = base
     commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, elements: [...s.elements, el] } : s) })
     setSelectedId(el.id)
     setTool('select')
@@ -538,12 +536,6 @@ export default function App() {
           {selected ? (
             <div className="section">
               <h3>Элемент · {selected.type}</h3>
-              <div className="chips">
-                {SIZES.map(([n, label]) => (
-                  <button key={n} className={`chip${selected.size === n ? ' active' : ''}`}
-                    onClick={() => { setSizePreset(n); patchEl(selected.id, { size: n }) }}>{label}</button>
-                ))}
-              </div>
               <div className="field"><label>Текст</label><textarea value={selected.text} onChange={e => patchEl(selected.id, { text: e.target.value })} /></div>
               <div className="field"><label>Размер</label><input type="number" value={selected.size} onChange={e => patchEl(selected.id, { size: +e.target.value || 32 })} /></div>
               {(selected.type === 'T' || selected.type === 'N') && (
@@ -616,12 +608,6 @@ export default function App() {
                 <button className={`chip${baseTheme === 'night' && active?.sec === 'green' ? ' active' : ''}`}
                   style={{ borderLeft: '4px solid #09211A', background: 'rgba(9,33,26,.55)' }}
                   onClick={() => patchSlide({ theme: 'night', sec: 'green' })}>ЗЕЛЁНЫЙ</button>
-              </div>
-              <div className="chips" style={{ marginTop: 8 }}>
-                {SIZES.map(([n, label]) => (
-                  <button key={n} className={`chip${sizePreset === n ? ' active' : ''}`}
-                    onClick={() => setSizePreset(n)}>{label}</button>
-                ))}
               </div>
               <div className="field"><label>Акцент</label><input type="color" value={deck.settings.accent} onChange={e => commit({ ...deck, settings: { ...deck.settings, accent: e.target.value } })} /></div>
               <div className="chips" style={{ marginTop: 6 }}>
