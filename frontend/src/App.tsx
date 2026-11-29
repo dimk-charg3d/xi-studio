@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'N'
 type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
 type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg'; cell: number }
-type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; elements: El[]; bg: Bg }
+type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; gb?: string; elements: El[]; bg: Bg }
 type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
 
 const q = (s: string) => JSON.stringify(s)
@@ -92,7 +92,10 @@ function elToDsl(e: El): string {
 }
 
 function bodyOf(s: Slide): string {
-  return s.elements.map(elToDsl).join('\n')
+  const base = s.elements.map(elToDsl).join('\n')
+  const gbText = (s.gb || '').trim()
+  if (!gbText) return base
+  return (base ? base + '\n' : '') + `{GB(${q(gbText)})}`
 }
 
 type Pt = { x: number; y: number }
@@ -584,6 +587,17 @@ export default function App() {
               <h3>Слайд</h3>
               <div className="field"><label>Заголовок</label><input value={active?.title || ''} onChange={e => patchSlide({ title: e.target.value })} /></div>
               <div className="field"><label>Подзаголовок</label><input value={active?.sub || ''} onChange={e => patchSlide({ sub: e.target.value })} /></div>
+              {active?.gb !== undefined ? (
+                <div className="field">
+                  <label>Вывод GB</label>
+                  <textarea value={active.gb} onChange={e => patchSlide({ gb: e.target.value })} />
+                  <button className="chip" title="Удалить вывод GB" onClick={() => patchSlide({ gb: undefined })}>✕</button>
+                </div>
+              ) : (
+                <div className="chips" style={{ marginBottom: 8 }}>
+                  <button className="chip" onClick={() => patchSlide({ gb: 'Главный вывод слайда одной строкой.' })}>+ ВЫВОД СНИЗУ (GB)</button>
+                </div>
+              )}
               <div className="field"><label>Фон</label><input readOnly value={bgHex} style={{ color: bgHex }} /></div>
               <div className="chips">
                 <button className={`chip${!active?.sec && baseTheme === 'night' ? ' active' : ''}`}
