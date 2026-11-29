@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'N'
-type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string }
+type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
 type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg'; cell: number }
 type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; elements: El[]; bg: Bg }
 type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
@@ -16,7 +16,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
 const bg0 = (): Bg => ({ enabled: false, kind: 'none', intensity: 0.5, opacity: 1, seed: 7, color: 'accent', cell: 12 })
 
 function newEl(type: El['type'], x: number, y: number): El {
-  const base: El = { id: uid(), type, text: '', x, y, size: 32, style: 'pa', w: 420, h: 260, color: '#ECECF2', outline: false, stroke: 2, frame: false, frameColor: '#8B9CFF', frameNoFill: true, frameFill: '#161A33' }
+  const base: El = { id: uid(), type, text: '', x, y, size: 32, style: 'pa', w: 420, h: 260, color: '#ECECF2', outline: false, stroke: 2, frame: false, frameColor: '#8B9CFF', frameNoFill: true, frameFill: '#161A33', frameFillAlpha: 0.35 }
   if (type === 'P') return { ...base, text: 'ключевое', size: 32 }
   if (type === 'T') return { ...base, text: 'Главный тезис', size: 56 }
   if (type === 'IMG') return { ...base, text: 'assets/earth.png', w: 480, h: 300 }
@@ -55,6 +55,7 @@ function loadDeck(): Deck {
             frameColor: e.frameColor || '#8B9CFF',
             frameNoFill: e.frameNoFill ?? true,
             frameFill: e.frameFill || '#161A33',
+            frameFillAlpha: e.frameFillAlpha ?? 0.35,
           })),
         }))
         return d
@@ -64,12 +65,20 @@ function loadDeck(): Deck {
   return defaultDeck()
 }
 
+function hexToRgba(hex: string, alpha: number): string {
+  const h = hex.replace('#', '')
+  const full = h.length === 3 ? h.split('').map(c => c + c).join('') : h
+  const n = parseInt(full, 16)
+  if (Number.isNaN(n)) return hex
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`
+}
+
 function elToDsl(e: El): string {
   if (e.type === 'P') return `{P(${q(e.text)}, '${e.style}', ${e.size}, ${e.x}, ${e.y})}`
   if (e.type === 'T') {
     let css = `color:${e.color};`
     if (e.frame) {
-      const bgCss = e.frameNoFill ? 'transparent' : (e.frameFill || '#161A33')
+      const bgCss = e.frameNoFill ? 'transparent' : hexToRgba(e.frameFill || '#161A33', e.frameFillAlpha ?? 0.35)
       css += `display:inline-block;border:2px solid ${e.frameColor || e.color};background:${bgCss};border-radius:8px;padding:4px 14px;`
     }
     return `{T(${e.x}, ${e.y}, ${q(e.text)}, ${e.size}, extra='${css}', cls="w")}`
@@ -551,7 +560,10 @@ export default function App() {
                       <div className="field"><label>Цвет рамки</label><input type="color" value={selected.frameColor || '#8B9CFF'} onChange={e => patchEl(selected.id, { frameColor: e.target.value })} /></div>
                       <div className="field"><label>Без заливки</label><input type="checkbox" checked={selected.frameNoFill} onChange={e => patchEl(selected.id, { frameNoFill: e.target.checked })} /></div>
                       {!selected.frameNoFill && (
-                        <div className="field"><label>Заливка</label><input type="color" value={selected.frameFill || '#161A33'} onChange={e => patchEl(selected.id, { frameFill: e.target.value })} /></div>
+                        <>
+                          <div className="field"><label>Заливка</label><input type="color" value={selected.frameFill || '#161A33'} onChange={e => patchEl(selected.id, { frameFill: e.target.value })} /></div>
+                          <div className="field"><label>Прозрачн.</label><input className="range" type="range" min="0" max="1" step="0.05" value={selected.frameFillAlpha ?? 0.35} onChange={e => patchEl(selected.id, { frameFillAlpha: +e.target.value })} /><span className="note">{Math.round((selected.frameFillAlpha ?? 0.35) * 100)}%</span></div>
+                        </>
                       )}
                     </>
                   )}
