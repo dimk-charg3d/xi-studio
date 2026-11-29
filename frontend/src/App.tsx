@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'ARC' | 'N'
-type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; flipX?: boolean; flipY?: boolean; rot?: number; curve?: number; dash?: string; arrowEnd?: boolean; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
+type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; flipX?: boolean; flipY?: boolean; rot?: number; curve?: number; dash?: string; arrowEnd?: boolean; strike?: boolean; strikeColor?: string; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
 type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg'; cell: number }
 type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; gb?: string; elements: El[]; bg: Bg }
 type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
@@ -74,10 +74,20 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`
 }
 
+function strikeCss(e: El): string {
+  if (!e.strike) return ''
+  const col = e.strikeColor || '#8B9CFF'
+  const th = Math.max(2, Math.round(e.size * 0.1))
+  return `text-decoration:line-through;text-decoration-color:${col};text-decoration-thickness:${th}px;`
+}
+
 function elToDsl(e: El): string {
-  if (e.type === 'P') return `{P(${q(e.text)}, '${e.style}', ${e.size}, ${e.x}, ${e.y})}`
+  if (e.type === 'P') {
+    const ex = strikeCss(e)
+    return ex ? `{P(${q(e.text)}, '${e.style}', ${e.size}, ${e.x}, ${e.y}, extra='${ex}')}` : `{P(${q(e.text)}, '${e.style}', ${e.size}, ${e.x}, ${e.y})}`
+  }
   if (e.type === 'T') {
-    let css = `color:${e.color};`
+    let css = `color:${e.color};${strikeCss(e)}`
     if (e.frame) {
       const bgCss = e.frameNoFill ? 'transparent' : hexToRgba(e.frameFill || '#161A33', e.frameFillAlpha ?? 0.35)
       css += `display:inline-block;border:2px solid ${e.frameColor || e.color};background:${bgCss};border-radius:8px;padding:4px 14px;`
@@ -820,6 +830,24 @@ export default function App() {
                 <div className="field"><label>Стиль</label><select value={selected.style} onChange={e => patchEl(selected.id, { style: e.target.value })}>
                   <option value="pa">Акцент</option><option value="pk">Чёрная</option><option value="pw">Белая</option><option value="po">Обводка</option>
                 </select></div>
+              )}
+              {(selected.type === 'T' || selected.type === 'P') && (
+                <>
+                  <div className="field"><label>Зачеркнуть</label><input type="checkbox" checked={!!selected.strike} onChange={e => patchEl(selected.id, { strike: e.target.checked })} /></div>
+                  {selected.strike && (
+                    <div className="field"><label>Цвет линии</label>
+                      <select value={selected.strikeColor || deck.settings.accent} onChange={e => patchEl(selected.id, { strikeColor: e.target.value })}>
+                        <option value={deck.settings.accent}>Акцент</option>
+                        <option value="#8B9CFF">Синий</option>
+                        <option value="#ECECF2">Белый</option>
+                        <option value="#0A0A10">Чёрный</option>
+                        <option value="#7FE0B5">Зелёный</option>
+                        <option value="#FF5C5C">Красный</option>
+                      </select>
+                      <input type="color" value={selected.strikeColor || deck.settings.accent} onChange={e => patchEl(selected.id, { strikeColor: e.target.value })} />
+                    </div>
+                  )}
+                </>
               )}
               <div className="field"><label>X / Y</label><input type="number" value={selected.x} onChange={e => patchEl(selected.id, { x: +e.target.value })} /><input type="number" value={selected.y} onChange={e => patchEl(selected.id, { y: +e.target.value })} /></div>
               <div className="field">
