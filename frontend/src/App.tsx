@@ -543,8 +543,10 @@ export default function App() {
                   <select value={selected.color} onChange={e => patchEl(selected.id, { color: e.target.value })}>
                     <option value="#ECECF2">Белый</option>
                     <option value="#0A0A10">Чёрный</option>
-                    <option value="#8B9CFF">Акцент</option>
+                    <option value={deck.settings.accent}>Акцент</option>
+                    <option value="#8B9CFF">Синий</option>
                     <option value="#7FE0B5">Зелёный</option>
+                    <option value="#FFB454">Янтарь</option>
                   </select>
                   <input type="color" value={selected.color} onChange={e => patchEl(selected.id, { color: e.target.value })} />
                 </div>
@@ -554,11 +556,31 @@ export default function App() {
                   <div className="field"><label>Рамка</label><input type="checkbox" checked={selected.frame} onChange={e => patchEl(selected.id, { frame: e.target.checked })} /></div>
                   {selected.frame && (
                     <>
-                      <div className="field"><label>Цвет рамки</label><input type="color" value={selected.frameColor || '#8B9CFF'} onChange={e => patchEl(selected.id, { frameColor: e.target.value })} /></div>
+                      <div className="field"><label>Цвет рамки</label>
+                        <select value={selected.frameColor || '#8B9CFF'} onChange={e => patchEl(selected.id, { frameColor: e.target.value })}>
+                          <option value={deck.settings.accent}>Акцент</option>
+                          <option value="#ECECF2">Белый</option>
+                          <option value="#0A0A10">Чёрный</option>
+                          <option value="#8B9CFF">Синий</option>
+                          <option value="#7FE0B5">Зелёный</option>
+                          <option value="#FFB454">Янтарь</option>
+                        </select>
+                        <input type="color" value={selected.frameColor || '#8B9CFF'} onChange={e => patchEl(selected.id, { frameColor: e.target.value })} />
+                      </div>
                       <div className="field"><label>Без заливки</label><input type="checkbox" checked={selected.frameNoFill} onChange={e => patchEl(selected.id, { frameNoFill: e.target.checked })} /></div>
                       {!selected.frameNoFill && (
                         <>
-                          <div className="field"><label>Заливка</label><input type="color" value={selected.frameFill || '#161A33'} onChange={e => patchEl(selected.id, { frameFill: e.target.value })} /></div>
+                          <div className="field"><label>Заливка</label>
+                            <select value={selected.frameFill || '#161A33'} onChange={e => patchEl(selected.id, { frameFill: e.target.value })}>
+                              <option value="#161A33">Тёмный</option>
+                              <option value={deck.settings.accent}>Акцент</option>
+                              <option value="#ECECF2">Белый</option>
+                              <option value="#0A0A10">Чёрный</option>
+                              <option value="#8B9CFF">Синий</option>
+                              <option value="#7FE0B5">Зелёный</option>
+                            </select>
+                            <input type="color" value={selected.frameFill || '#161A33'} onChange={e => patchEl(selected.id, { frameFill: e.target.value })} />
+                          </div>
                           <div className="field"><label>Прозрачн.</label><input className="range" type="range" min="0" max="1" step="0.05" value={selected.frameFillAlpha ?? 0.35} onChange={e => patchEl(selected.id, { frameFillAlpha: +e.target.value })} /><span className="note">{Math.round((selected.frameFillAlpha ?? 0.35) * 100)}%</span></div>
                         </>
                       )}
