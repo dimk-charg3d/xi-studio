@@ -28,6 +28,7 @@ button{cursor:pointer}
 .stage-wrap{flex:1;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center}
 .stage{position:relative;background:#000;flex:none;box-shadow:0 0 0 1px var(--line)}
 .slide-iframe{position:absolute;left:0;top:0;width:1920px;height:1080px;border:0;transform-origin:top left;pointer-events:none}
+.arrow-preview{position:absolute;left:0;top:0;transform-origin:top left;pointer-events:none;z-index:150}
 .el-box{position:absolute;border:1px dashed rgba(139,156,255,.42);cursor:move}
 .el-box:hover{border-color:var(--accent);background:rgba(139,156,255,.08)}
 .el-box.selected{border:1px solid var(--accent);background:rgba(139,156,255,.12)}

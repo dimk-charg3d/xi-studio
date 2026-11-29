@@ -97,7 +97,7 @@ const TOOL_HINT: Record<Tool, string> = {
   P: 'Клик по слайду поставит плашку. Текст и стиль — в панели справа.',
   T: 'Клик по слайду поставит крупный текст.',
   IMG: 'Клик по слайду поставит картинку. Путь — в панели справа.',
-  ARROWS: 'Клик по слайду поставит пунктирную стрелку-шину.',
+  ARROWS: 'Первый клик — откуда, второй — куда. Между кликами видно линию построения.',
   N: 'Клик по слайду поставит пронумерованный кружок.',
 }
 
@@ -109,6 +109,8 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tool, setTool] = useState<Tool>('select')
   const [sizePreset, setSizePreset] = useState(64)
+  const [arrowStart, setArrowStart] = useState<{ x: number; y: number } | null>(null)
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
   const [html, setHtml] = useState('')
   const [scale, setScale] = useState(0.5)
   const [serverId, setServerId] = useState<string | null>(null)
@@ -143,6 +145,14 @@ export default function App() {
   const patchSlide = (patch: Partial<Slide>) => {
     if (!active) return
     commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, ...patch } : s) })
+  }
+  const setColorMode = (sec: string, accent: string, accent_d: string) => {
+    if (!active) return
+    commit({
+      ...deck,
+      settings: { ...deck.settings, accent, accent_d },
+      slides: deck.slides.map(s => s.id === active.id ? { ...s, theme: 'night', sec } : s),
+    })
   }
   const patchEl = (id: string, patch: Partial<El>) => {
     if (!active) return
@@ -258,7 +268,28 @@ export default function App() {
     if (!stageRef.current) return
     if (tool === 'select') { setSelectedId(null); return }
     const r = stageRef.current.getBoundingClientRect()
-    addEl(tool, Math.round((e.clientX - r.left) / scale), Math.round((e.clientY - r.top) / scale))
+    const x = Math.round((e.clientX - r.left) / scale)
+    const y = Math.round((e.clientY - r.top) / scale)
+    if (tool === 'ARROWS') {
+      if (!arrowStart) { setArrowStart({ x, y }); setMsg(`Старт шины: (${x}, ${y}) — кликни конечную точку`); return }
+      const path = `M ${arrowStart.x} ${arrowStart.y} H ${x} V ${y}`
+      const el: El = {
+        ...newEl('ARROWS', arrowStart.x, arrowStart.y), text: path,
+        w: Math.abs(x - arrowStart.x), h: Math.abs(y - arrowStart.y),
+      }
+      if (active) {
+        commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, elements: [...s.elements, el] } : s) })
+        setSelectedId(el.id)
+      }
+      setArrowStart(null); setCursor(null); setTool('select')
+      return
+    }
+    addEl(tool, x, y)
+  }
+  const onStageMove = (e: React.MouseEvent) => {
+    if (!arrowStart || !stageRef.current) return
+    const r = stageRef.current.getBoundingClientRect()
+    setCursor({ x: Math.round((e.clientX - r.left) / scale), y: Math.round((e.clientY - r.top) / scale) })
   }
   const startDrag = (e: React.PointerEvent, el: El) => {
     if (tool !== 'select') return
@@ -315,10 +346,21 @@ export default function App() {
         </div>
 
         <div className="stage-col">
-          <div className="stage-info">1920 × 1080 · клик по слайду ставит выбранный элемент</div>
+          <div className="stage-info">
+            {arrowStart
+              ? `ARROWS: старт (${arrowStart.x}, ${arrowStart.y}) → кликни конечную точку`
+              : '1920 × 1080 · клик по слайду ставит выбранный элемент'}
+          </div>
           <div className="stage-wrap" ref={wrapRef}>
-            <div className="stage" ref={stageRef} style={{ width: 1920 * scale, height: 1080 * scale }} onClick={onStageClick}>
+            <div className="stage" ref={stageRef} style={{ width: 1920 * scale, height: 1080 * scale }} onClick={onStageClick} onMouseMove={onStageMove}>
               {html && <iframe className="slide-iframe" srcDoc={html} sandbox="allow-scripts" style={{ transform: `scale(${scale})` }} />}
+              {arrowStart && (
+                <svg className="arrow-preview" width="1920" height="1080" style={{ transform: `scale(${scale})` }}>
+                  <path d={`M${arrowStart.x} ${arrowStart.y} H${cursor?.x ?? arrowStart.x} V${cursor?.y ?? arrowStart.y}`}
+                    fill="none" stroke="#8B9CFF" strokeWidth="2" strokeDasharray="7 7" />
+                  <circle cx={arrowStart.x} cy={arrowStart.y} r="6" fill="none" stroke="#8B9CFF" strokeWidth="2" />
+                </svg>
+              )}
               {active?.elements.map((el, i) => {
                 const box = elBox(el)
                 const pos = prov?.id === el.id ? prov : el
@@ -380,8 +422,14 @@ export default function App() {
               <div className="field"><label>Заголовок</label><input value={active?.title || ''} onChange={e => patchSlide({ title: e.target.value })} /></div>
               <div className="field"><label>Подзаголовок</label><input value={active?.sub || ''} onChange={e => patchSlide({ sub: e.target.value })} /></div>
               <div className="chips">
-                <button className={`chip${active?.theme === 'night' ? ' active' : ''}`} onClick={() => patchSlide({ theme: 'night', sec: '' })}>ТЁМНАЯ</button>
-                <button className={`chip${active?.theme === 'paper' ? ' active' : ''}`} onClick={() => patchSlide({ theme: 'paper', sec: '' })}>СВЕТЛАЯ</button>
+                <button
+                  className={`chip${active?.theme === 'night' && active?.sec === 'blue' ? ' active' : ''}`}
+                  style={{ borderLeft: '4px solid #8B9CFF', background: 'rgba(139,156,255,.14)' }}
+                  onClick={() => setColorMode('blue', '#8B9CFF', '#4B55D6')}>СИНИЙ</button>
+                <button
+                  className={`chip${active?.theme === 'night' && active?.sec === 'green' ? ' active' : ''}`}
+                  style={{ borderLeft: '4px solid #7FE0B5', background: 'rgba(127,224,181,.12)' }}
+                  onClick={() => setColorMode('green', '#7FE0B5', '#1E8E5A')}>ЗЕЛЁНЫЙ</button>
               </div>
               <div className="chips" style={{ marginTop: 8 }}>
                 {SIZES.map(([n, label]) => (
