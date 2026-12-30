@@ -55,7 +55,7 @@ svg { flex-shrink: 0; }
 
 .history, .topbar-actions, .slide-actions { display: flex; align-items: center; gap: 6px; }
 .status { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.btn, .icon-btn, .chip, .tool, .slide-tab, .asset-item {
+.btn, .icon-btn, .chip, .tool, .slide-tab {
   border: 1px solid var(--line);
   background: var(--control);
   color: var(--text);
@@ -68,7 +68,7 @@ svg { flex-shrink: 0; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #202719; }
 .btn.primary:hover { background: #e5f7bc; }
 .btn:not(.primary):hover:not(:disabled), .icon-btn:hover:not(:disabled),
-.tool:hover, .chip:hover, .slide-tab:hover, .asset-item:hover { border-color: #839077; }
+.tool:hover, .chip:hover, .slide-tab:hover { border-color: #839077; }
 
 .workspace { display: grid; grid-template-columns: 152px minmax(0, 1fr) 326px; flex: 1; min-height: 0; }
 .toolbar, .inspector { min-height: 0; background: var(--panel); overflow: auto; }
@@ -88,7 +88,7 @@ svg { flex-shrink: 0; }
   border-color: transparent;
 }
 .tool svg { width: 17px; height: 17px; }
-.tool[aria-pressed=true], .chip.active, .slide-tab[aria-current], .asset-item.active {
+.tool[aria-pressed=true], .chip.active, .slide-tab[aria-current] {
   border-color: #8ca665;
   background: var(--active);
   color: var(--accent);
@@ -183,10 +183,6 @@ svg { flex-shrink: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
 .chip { padding: 5px 8px; font-size: 11px; }
 .note { color: var(--muted); font-size: 11px; line-height: 1.55; }
-.asset-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; max-height: 220px; overflow: auto; padding: 3px; }
-.asset-item { display: grid; gap: 4px; padding: 5px; overflow: hidden; font-size: 10px; }
-.asset-item img { width: 100%; height: 48px; object-fit: contain; }
-.asset-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 1050px) {
   .workspace { grid-template-columns: 112px minmax(0, 1fr) 288px; }

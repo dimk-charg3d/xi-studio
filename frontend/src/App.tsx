@@ -3,16 +3,18 @@ import { alignOffsets, distributeOffsets, enclosingBounds, SLIDE_BOUNDS, SLIDE_S
 import type { Axis, Bounds, Guides, Point } from './layout'
 import { useCanvasView } from './useCanvasView'
 import { slidePreviewDocument } from './slidePreview'
+import AssetCatalog from './AssetCatalog'
+import type { AssetItem, ImageSize } from './assetCatalog'
 
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, Copy, Download, Hash, Image,
-  Eye, EyeOff, Hand, Layers2, Lock, Magnet, Minus, MousePointer2, Plus, Redo2, Save, Spline,
+  Eye, EyeOff, Hand, Layers2, LibraryBig, Lock, Magnet, Minus, MousePointer2, Plus, Redo2, Save, Spline,
   Square, Trash2, Type, Undo2, Unlock,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'ARC' | 'N'
-type El = { id: string; type: Exclude<Tool, 'select'>; text: string; hidden?: boolean; locked?: boolean; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; flipX?: boolean; flipY?: boolean; rot?: number; curve?: number; dash?: string; arrowEnd?: boolean; radius?: number; strike?: boolean; strikeColor?: string; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
+type El = { id: string; type: Exclude<Tool, 'select'>; text: string; hidden?: boolean; locked?: boolean; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; flipX?: boolean; flipY?: boolean; invert?: boolean; rot?: number; curve?: number; dash?: string; arrowEnd?: boolean; radius?: number; strike?: boolean; strikeColor?: string; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
 type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg'; cell: number }
 type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; gb?: string; elements: El[]; bg: Bg }
 type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
@@ -157,6 +159,7 @@ function elToDsl(e: El): string {
   if (e.type === 'IMG') {
     const styles: string[] = []
     if (e.opacity != null && e.opacity < 1) styles.push(`opacity:${e.opacity}`)
+    if (e.invert) styles.push('filter:invert(1)')
     const tf: string[] = []
     if (e.flipX) tf.push('scaleX(-1)')
     if (e.flipY) tf.push('scaleY(-1)')
@@ -201,7 +204,6 @@ function bodyOf(s: Slide, includeHidden = false): string {
 }
 
 type Pt = { x: number; y: number }
-type AssetItem = { name: string; path: string; url: string; group?: string }
 
 function parsePath(s: string): Pt[] {
   const pts: Pt[] = []
@@ -375,8 +377,7 @@ export default function App() {
   const [snap, setSnap] = useState(true)
   const [serverId, setServerId] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
-  const [assets, setAssets] = useState<AssetItem[]>([])
-  const [assetGroup, setAssetGroup] = useState<'all' | 'xi' | 'studio' | 'gen'>('xi')
+  const [catalogMode, setCatalogMode] = useState<'insert' | 'replace' | null>(null)
   const [artFilter, setArtFilter] = useState('two_tone_stipple')
   const [artBusy, setArtBusy] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -589,11 +590,6 @@ export default function App() {
     return () => window.removeEventListener('message', receive)
   }, [preview])
 
-  const refreshAssets = () => {
-    fetch('/api/assets').then(r => r.json()).then(d => setAssets(d.items || [])).catch(() => {})
-  }
-  useEffect(() => { refreshAssets() }, [])
-
   useEffect(() => {
     const translatePreview = (group: El[], offset: Point) => {
       if (!preview || preview.slideId !== active.id) return
@@ -718,7 +714,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (e.defaultPrevented || dragRef.current || templateRef.current?.open ||
+      if (e.defaultPrevented || dragRef.current || catalogMode || templateRef.current?.open ||
         t.closest('input, textarea, select, [contenteditable=true]')) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() }
       if (selection.length && !e.ctrlKey && !e.metaKey && !e.altKey && Object.prototype.hasOwnProperty.call(ARROW_STEP, e.key)) {
@@ -732,7 +728,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [deck, activeId, selectedIds, past, future])
+  }, [deck, activeId, selectedIds, past, future, catalogMode])
 
   const onStageClick = (e: React.MouseEvent) => {
     if (!stageRef.current) return
@@ -837,6 +833,29 @@ export default function App() {
     stageRef.current?.focus({ preventScroll: true })
   }
 
+  const chooseAsset = (asset: AssetItem, size: ImageSize, invert: boolean) => {
+    const replacing = catalogMode === 'replace' && selected?.type === 'IMG' ? selected : null
+    if (!catalogMode || (catalogMode === 'replace' && !replacing)) return
+    const ratio = Math.min(1, (replacing ? Math.max(20, replacing.w) : 900) / size.width, 660 / size.height)
+    const w = Math.max(1, Math.round(size.width * ratio))
+    const h = Math.max(1, Math.round(size.height * ratio))
+    if (replacing) {
+      patchEl(replacing.id, { text: asset.path, w, h, invert })
+    } else {
+      const image = {
+        ...newEl('IMG', Math.round((SLIDE_SIZE.w - w) / 2), Math.round((SLIDE_SIZE.h - h) / 2)),
+        text: asset.path, w, h, invert,
+      }
+      patchSlide({ elements: [...active.elements, image] })
+      setSelectedIds([image.id])
+      setTool('select')
+      setArrowPts([])
+      setCursor(null)
+      view.setHand(false)
+    }
+    setCatalogMode(null)
+  }
+
   const save = async () => {
     try {
       const body = JSON.stringify({ title: deck.title, settings: deck.settings, slides: payload.slides.map((slide, i) => ({ ...slide, body: bodyOf(deck.slides[i], true) })) })
@@ -882,6 +901,9 @@ export default function App() {
         <aside className="toolbar" aria-label="Инструменты">
           <h2 className="panel-label">Инструменты</h2>
           <div className="tool-list">
+            <button type="button" className="tool asset-launch" onClick={() => setCatalogMode('insert')}>
+              <LibraryBig /> <span>Ассеты</span>
+            </button>
             {TOOLS.map(([id, Icon, label]) => (
               <button key={id} className="tool" aria-pressed={tool === id && !view.hand} onClick={() => { view.setHand(false); setTool(id) }}>
                 <Icon /><span>{label}</span>
@@ -1343,6 +1365,7 @@ export default function App() {
                       <button className="chip" title="Повернуть на 90°" onClick={() => patchEl(selected.id, { rot: ((selected.rot || 0) + 90) % 360 })}>↻ 90°</button>
                     </div>
                   </div>
+                  <div className="field"><label htmlFor="image-invert">Инверсия</label><input id="image-invert" type="checkbox" checked={!!selected.invert} onChange={e => patchEl(selected.id, { invert: e.target.checked })} /></div>
                   <div className="field"><label>Угол °</label><input type="number" value={selected.rot || 0} onChange={e => patchEl(selected.id, { rot: +e.target.value || 0 })} /></div>
                   <div className="field"><label>Фильтр</label>
                     <select value={artFilter} onChange={e => setArtFilter(e.target.value)}>
@@ -1372,7 +1395,6 @@ export default function App() {
                           if (!r.ok) throw new Error(await r.text())
                           const d = await r.json()
                           patchEl(selected.id, { text: d.path, w: Math.min(680, d.width), h: Math.round(d.height * Math.min(680, d.width) / d.width) })
-                          refreshAssets()
                         } catch (err) {
                           setMsg(`Арт: ${(err as Error).message}`)
                         } finally {
@@ -1382,35 +1404,9 @@ export default function App() {
                       }} />
                     </label>
                   </div>
-                  <div className="chips" style={{ marginTop: 6 }}>
-                    {(['xi', 'studio', 'gen', 'all'] as const).map(g => (
-                      <button key={g} className={`chip${assetGroup === g ? ' active' : ''}`}
-                        onClick={() => setAssetGroup(g)}>
-                        {g === 'xi' ? 'XI-DECK' : g === 'studio' ? 'STUDIO' : g === 'gen' ? 'GEN' : 'ВСЕ'}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="asset-grid">
-                    {assets.filter(a => assetGroup === 'all' || (a.group || 'studio') === assetGroup).map(a => (
-                      <button key={a.path} className={`asset-item${selected.text === a.path ? ' active' : ''}`}
-                        title={a.path}
-                        onClick={e => {
-                          const im = e.currentTarget.querySelector('img')
-                          const nw = im?.naturalWidth || 0
-                          const nh = im?.naturalHeight || 0
-                          if (nw > 0 && nh > 0) {
-                            const w = Math.min(680, nw)
-                            const h = Math.round(w * nh / nw)
-                            patchEl(selected.id, { text: a.path, w, h })
-                          } else {
-                            patchEl(selected.id, { text: a.path })
-                          }
-                        }}>
-                        <img src={a.url} alt={a.name} loading="lazy" />
-                        <span>{a.name}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <button type="button" className="btn" onClick={() => setCatalogMode('replace')}>
+                    <LibraryBig /> Заменить из библиотеки
+                  </button>
                 </>
               )}
               <div className="note">Клик по пустому месту слайда — вернуться к настройкам слайда.</div>
@@ -1485,6 +1481,7 @@ export default function App() {
           )}
         </aside>
       </div>
+      {catalogMode && <AssetCatalog mode={catalogMode} darkSlide={baseTheme === 'night'} onClose={() => setCatalogMode(null)} onChoose={chooseAsset} />}
     </div>
   )
 }
