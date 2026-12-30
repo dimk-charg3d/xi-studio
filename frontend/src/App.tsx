@@ -4,17 +4,21 @@ import type { Axis, Bounds, Guides, Point } from './layout'
 import { useCanvasView } from './useCanvasView'
 import { slidePreviewDocument } from './slidePreview'
 import AssetCatalog from './AssetCatalog'
+import DataWidgetInspector from './DataWidgetInspector'
+import { newWidget, WIDGET_HEIGHT, WIDGET_WIDTH } from './dataWidgets'
+import type { WidgetData } from './dataWidgets'
+import { renderDataWidget } from './renderDataWidget'
 import type { AssetItem, ImageSize } from './assetCatalog'
 
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, Copy, Download, Hash, Image,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChartColumn, ChevronDown, Copy, Download, Hash, Image,
   Eye, EyeOff, Hand, Layers2, LibraryBig, Lock, Magnet, Minus, MousePointer2, Plus, Redo2, Save, Spline,
-  Square, Trash2, Type, Undo2, Unlock,
+  Square, Table2, Trash2, Type, Undo2, Unlock,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
-type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'ARC' | 'N'
-type El = { id: string; type: Exclude<Tool, 'select'>; text: string; hidden?: boolean; locked?: boolean; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; flipX?: boolean; flipY?: boolean; invert?: boolean; rot?: number; curve?: number; dash?: string; arrowEnd?: boolean; radius?: number; strike?: boolean; strikeColor?: string; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
+type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'ARC' | 'N' | 'CHART' | 'TABLE'
+type El = { id: string; type: Exclude<Tool, 'select'>; text: string; data?: WidgetData; hidden?: boolean; locked?: boolean; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; flipX?: boolean; flipY?: boolean; invert?: boolean; rot?: number; curve?: number; dash?: string; arrowEnd?: boolean; radius?: number; strike?: boolean; strikeColor?: string; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
 type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg'; cell: number }
 type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; gb?: string; elements: El[]; bg: Bg }
 type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
@@ -30,6 +34,11 @@ const bg0 = (): Bg => ({ enabled: false, kind: 'none', intensity: 0.5, opacity: 
 
 function newEl(type: El['type'], x: number, y: number): El {
   const base: El = { id: uid(), type, text: '', x, y, size: 32, style: 'pa', w: 420, h: 260, color: '#ECECF2', outline: false, stroke: 2, frame: false, frameColor: '#8B9CFF', frameNoFill: true, frameFill: '#161A33', frameFillAlpha: 0.35 }
+  if (type === 'CHART' || type === 'TABLE') return {
+    ...base, w: WIDGET_WIDTH, h: WIDGET_HEIGHT,
+    text: type === 'CHART' ? 'Диаграмма' : 'Таблица',
+    data: newWidget(type === 'CHART' ? 'chart' : 'table'),
+  }
   if (type === 'P') return { ...base, text: 'ключевое', size: 32 }
   if (type === 'T') return { ...base, text: 'Главный тезис', size: 56 }
   if (type === 'IMG') return { ...base, text: 'assets/earth.png', w: 480, h: 300 }
@@ -143,7 +152,12 @@ function strikeCss(e: El): string {
   return `text-decoration:line-through;text-decoration-color:${col};text-decoration-thickness:${th}px;`
 }
 
-function elToDsl(e: El): string {
+function elToDsl(e: El, dark: boolean): string {
+  if (e.type === 'CHART' || e.type === 'TABLE') {
+    const data = e.data ?? newWidget(e.type === 'CHART' ? 'chart' : 'table')
+    const svg = renderDataWidget(data, e.text, dark, e.w, e.h)
+    return `{SVG(${q(svg)}, ${e.x}, ${e.y}, ${e.w}, ${e.h})}`
+  }
   if (e.type === 'P') {
     const ex = strikeCss(e)
     return ex ? `{P(${q(e.text)}, '${e.style}', ${e.size}, ${e.x}, ${e.y}, extra='${ex}')}` : `{P(${q(e.text)}, '${e.style}', ${e.size}, ${e.x}, ${e.y})}`
@@ -195,8 +209,9 @@ function elToDsl(e: El): string {
 
 function bodyOf(s: Slide, includeHidden = false): string {
   const base = s.elements.flatMap(el => {
-    if (!el.hidden) return [elToDsl(el)]
-    return includeHidden ? [`<div hidden>${elToDsl(el)}</div>`] : []
+    if (el.hidden && !includeHidden) return []
+    const dsl = elToDsl(el, s.theme !== 'paper')
+    return [el.hidden ? `<div hidden>${dsl}</div>` : dsl]
   }).join('\n')
   const gbText = (s.gb || '').trim()
   if (!gbText) return base
@@ -275,7 +290,7 @@ function arcGeom(x: number, y: number, dx: number, dy: number, curve: number) {
 }
 
 function elBox(e: El) {
-  if (e.type === 'IMG') return { w: e.w, h: e.h }
+  if (e.type === 'IMG' || e.type === 'CHART' || e.type === 'TABLE') return { w: e.w, h: e.h }
   if (e.type === 'N') return { w: 46, h: 46 }
   if (e.type === 'ARROWS') return { w: Math.max(80, e.w), h: 4 }
   return { w: Math.max(90, e.text.length * e.size * 0.62), h: Math.max(28, e.size * 1.35) }
@@ -332,12 +347,14 @@ const TOOLS: [Tool, LucideIcon, string][] = [
   ['P', Square, 'Плашка'],
   ['T', Type, 'Текст'],
   ['IMG', Image, 'Картинка'],
+  ['CHART', ChartColumn, 'Диаграмма'],
+  ['TABLE', Table2, 'Таблица'],
   ['ARROWS', ArrowRight, 'Стрелка'],
   ['ARC', Spline, 'Дуга'],
   ['N', Hash, 'Номер'],
 ]
 const ELEMENT_LABELS = {
-  P: 'Плашка', T: 'Текст', IMG: 'Картинка', ARROWS: 'Стрелка', ARC: 'Дуга', N: 'Номер',
+  P: 'Плашка', T: 'Текст', IMG: 'Картинка', ARROWS: 'Стрелка', ARC: 'Дуга', N: 'Номер', CHART: 'Диаграмма', TABLE: 'Таблица',
 }
 const ARROW_STEP: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
@@ -355,6 +372,8 @@ const TOOL_HINT: Record<Tool, string> = {
   P: 'Клик по слайду поставит плашку. Текст и стиль — в панели справа.',
   T: 'Клик по слайду поставит крупный текст.',
   IMG: 'Клик по слайду поставит картинку. Путь — в панели справа.',
+  CHART: 'Клик по слайду добавит диаграмму. Вид и данные можно изменить в свойствах.',
+  TABLE: 'Клик по слайду добавит таблицу. Заполните ячейки или вставьте данные из буфера.',
   ARROWS: 'Shift+клик — поставить доп. точку, обычный клик — завершить. Двойной клик по линии — добавить точку.',
   ARC: 'Первый клик — начало дуги, второй — конец. За среднюю точку можно гнуть дугу.',
   N: 'Клик по слайду поставит пронумерованный кружок.',
@@ -390,6 +409,8 @@ export default function App() {
   const activeIndex = deck.slides.indexOf(active)
   const selection = active.elements.filter(el => selectedIds.includes(el.id) && !el.hidden && !el.locked)
   const selected = selection.length === 1 ? selection[0] : null
+  const selectedWidget = selected?.type === 'CHART' || selected?.type === 'TABLE'
+    ? selected.data ?? newWidget(selected.type === 'CHART' ? 'chart' : 'table') : null
   const selectedIndex = selected ? active.elements.indexOf(selected) : -1
 
   const boundsOf = (el: El) => measured.get(el) ?? elementBounds(el)
@@ -489,7 +510,11 @@ export default function App() {
   const addEl = (type: El['type'], x: number, y: number) => {
     if (!active) return
     const base = newEl(type, x, y)
-    const el = base
+    const el = base.data ? {
+      ...base,
+      x: Math.max(0, Math.min(x, SLIDE_SIZE.w - base.w)),
+      y: Math.max(0, Math.min(y, SLIDE_SIZE.h - base.h)),
+    } : base
     commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, elements: [...s.elements, el] } : s) })
     setSelectedIds([el.id])
     setTool('select')
@@ -682,7 +707,7 @@ export default function App() {
       if (offset) moveElements(d.group, d.group.map(() => offset))
       else if (p.kind === 'vertex' && p.branches) patchEl(id, { text: branchesToText(p.branches) })
       else if (p.kind === 'arc') patchEl(id, { x: p.x, y: p.y, w: p.w, h: p.h, curve: p.curve })
-      else if (type === 'IMG') patchEl(id, { w: p.w, h: p.h })
+      else if (type === 'IMG' || type === 'CHART' || type === 'TABLE') patchEl(id, { w: p.w, h: p.h })
       else if (p.size != null) patchEl(id, { size: p.size })
     }
     const onMove = (e: PointerEvent) => move(e)
@@ -1122,7 +1147,7 @@ export default function App() {
                           setTool('select'); selectElement(el.id, event.shiftKey); setArrowPts([]); setCursor(null)
                         }}>
                         <span className="layer-name">{name || type}</span>
-                        {name && <span className="layer-type">{type}</span>}
+                        {name && name !== type && <span className="layer-type">{type}</span>}
                       </button>
                       <button className="icon-btn" aria-label={`Скрыть слой «${name || type}»`} aria-pressed={!!el.hidden}
                         title={el.hidden ? 'Показать слой' : 'Скрыть слой'} onClick={() => updateLayers(el, 'hidden')}>
@@ -1170,8 +1195,21 @@ export default function App() {
             </section>
           ) : selected ? (
             <div className="section">
-              <h3>Элемент · {selected.type}</h3>
-              {selected.type === 'ARROWS' ? (
+              <h3>{selectedWidget ? ELEMENT_LABELS[selected.type] : `Элемент · ${selected.type}`}</h3>
+              {selectedWidget ? (
+                <>
+                  <DataWidgetInspector key={selected.id} data={selectedWidget} title={selected.text} dark={baseTheme === 'night'}
+                    onTitle={text => patchEl(selected.id, { text })} onChange={data => patchEl(selected.id, { data })} />
+                  <div className="field">
+                    <label htmlFor="widget-width">Ширина</label>
+                    <input id="widget-width" type="number" min={24} value={selected.w} onChange={e => patchEl(selected.id, { w: Math.max(24, +e.target.value) })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="widget-height">Высота</label>
+                    <input id="widget-height" type="number" min={24} value={selected.h} onChange={e => patchEl(selected.id, { h: Math.max(24, +e.target.value) })} />
+                  </div>
+                </>
+              ) : selected.type === 'ARROWS' ? (
                 <>
                   <div className="field"><label>Цвет</label>
                     <select value={selected.color || '#8B9CFF'} onChange={e => patchEl(selected.id, { color: e.target.value })}>

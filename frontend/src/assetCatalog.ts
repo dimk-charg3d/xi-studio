@@ -4,6 +4,7 @@ export type ImageSize = { width: number; height: number }
 export const CATEGORIES = {
   all: 'Вся библиотека',
   favorites: 'Избранное',
+  retro: 'Крипто-ретро',
   crypto: 'Крипто и финансы',
   science: 'Наука и портреты',
   space: 'Космос',
@@ -14,7 +15,7 @@ export const CATEGORIES = {
 } as const
 
 export type Category = keyof typeof CATEGORIES
-type AssetCategory = Exclude<Category, 'all' | 'favorites'>
+type AssetCategory = Exclude<Category, 'all' | 'favorites' | 'retro'>
 
 type Metadata = {
   title: string
@@ -22,6 +23,7 @@ type Metadata = {
   tags?: string
   tone?: 'amber' | 'paper' | 'violet' | 'green'
   medium?: string
+  collection?: 'retro'
 }
 
 export type CatalogAsset = AssetItem & Metadata & { medium: string; search: string }
@@ -57,6 +59,10 @@ const CURATED: Record<string, Metadata> = {
   'assets/xi/wire_event_horizon.png': { title: 'Горизонт событий', category: 'space', tone: 'amber', medium: 'Точечная графика', tags: 'black hole черная дыра аккреционный диск астрофизика' },
   'assets/xi/wire_voyager.png': { title: 'Зонд «Вояджер»', category: 'space', tone: 'violet', medium: 'Чертёж', tags: 'voyager вояжер аппарат антенна дальний космос nasa' },
   'assets/xi/wire_chip_die.png': { title: 'Кристалл микропроцессора', category: 'engineering', tone: 'green', medium: 'Чертёж', tags: 'chip die cpu чип процессор кремний микроэлектроника микросхема' },
+  'assets/xi/retro_crt.png': { title: 'CRT-терминал', category: 'crypto', collection: 'retro', tone: 'green', medium: 'Ретро-графика', tags: 'crt монитор фосфор компьютер терминал рынок' },
+  'assets/xi/retro_pixel_bitcoin.png': { title: 'Пиксельный Bitcoin', category: 'crypto', collection: 'retro', tone: 'amber', medium: 'Пиксель-арт', tags: 'bitcoin btc биткоин биткойн биток монета sprite' },
+  'assets/xi/retro_wallet.png': { title: 'Аппаратный кошелёк', category: 'crypto', collection: 'retro', tone: 'violet', medium: 'Ретро-графика', tags: 'hardware wallet офлайн холодный кошелек устройство' },
+  'assets/xi/retro_order_book.png': { title: 'Биржевой стакан · терминал', category: 'crypto', collection: 'retro', medium: 'Ретро-графика', tags: 'order book стакан глубина рынка заявки биржа демонстрационные данные' },
 }
 
 export const FEATURED_PATHS = [
@@ -94,6 +100,6 @@ export function catalogAsset(asset: AssetItem): CatalogAsset {
   }
   return {
     ...asset, ...meta, medium: meta.medium ?? medium,
-    search: searchTerms(`${meta.title} ${asset.name} ${meta.tags ?? ''} ${meta.medium ?? medium} ${CATEGORIES[meta.category]}`).join(' '),
+    search: searchTerms(`${meta.title} ${asset.name} ${meta.tags ?? ''} ${meta.medium ?? medium} ${CATEGORIES[meta.category]} ${meta.collection ? CATEGORIES[meta.collection] : ''}`).join(' '),
   }
 }

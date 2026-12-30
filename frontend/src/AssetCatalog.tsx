@@ -171,7 +171,7 @@ export default function AssetCatalog({ mode, darkSlide, onClose, onChoose }: {
     return item ? [item] : []
   }), [items])
   const shown = items.filter(asset => {
-    const categoryMatch = category === 'all' ||
+    const categoryMatch = category === 'all' || asset.collection === category ||
       (category === 'favorites' ? favorites.includes(asset.path) : asset.category === category)
     return categoryMatch && terms.every(term => asset.search.includes(term))
   })
