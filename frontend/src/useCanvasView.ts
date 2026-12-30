@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent, MouseEvent, RefObject } from 'react'
 import { SLIDE_SIZE } from './layout'
-import type { Point } from './layout'
+import type { Bounds, Point } from './layout'
 
 function clampZoom(scale: number, fitScale: number) {
   return Math.max(Math.min(fitScale, .1), Math.min(4, scale))
 }
 
-export function useCanvasView(elementDrag: RefObject<unknown>) {
+export function useCanvasView(elementDrag: RefObject<unknown>, selectionDrag: RefObject<unknown>) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [zoom, setZoom] = useState<number | null>(null)
@@ -61,7 +61,7 @@ export function useCanvasView(elementDrag: RefObject<unknown>) {
     if (!node) return
     const wheel = (event: WheelEvent) => {
       event.preventDefault()
-      if (gesture.current || elementDrag.current) return
+      if (gesture.current || elementDrag.current || selectionDrag.current) return
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? size.h : 1
       const next = clampZoom(scale * Math.exp(-event.deltaY * unit * .002), fitScale)
       if (next === scale) return
@@ -77,12 +77,12 @@ export function useCanvasView(elementDrag: RefObject<unknown>) {
     }
     node.addEventListener('wheel', wheel, { passive: false })
     return () => node.removeEventListener('wheel', wheel)
-  }, [fitScale, scale, left, top, size, elementDrag])
+  }, [fitScale, scale, left, top, size, elementDrag, selectionDrag])
 
-  const reset = (next: number | null) => {
+  const reset = useCallback((next: number | null) => {
     setOffset({ x: 0, y: 0 })
     setZoom(next)
-  }
+  }, [])
 
   const adjust = (factor: number) => {
     const next = clampZoom(scale * factor, fitScale)
@@ -91,8 +91,20 @@ export function useCanvasView(elementDrag: RefObject<unknown>) {
     setZoom(next)
   }
 
+  const focusBounds = useCallback((bounds: Bounds) => {
+    const next = clampZoom(Math.min(
+      (size.w - 88) / Math.max(1, bounds.w),
+      (size.h - 88) / Math.max(1, bounds.h),
+    ), fitScale)
+    setZoom(next)
+    setOffset({
+      x: (SLIDE_SIZE.w / 2 - bounds.x - bounds.w / 2) * next,
+      y: (SLIDE_SIZE.h / 2 - bounds.y - bounds.h / 2) * next,
+    })
+  }, [fitScale, size.w, size.h])
+
   const start = (event: PointerEvent<HTMLDivElement>) => {
-    if (gesture.current || elementDrag.current) {
+    if (gesture.current || elementDrag.current || selectionDrag.current) {
       event.stopPropagation()
       return
     }
@@ -128,5 +140,5 @@ export function useCanvasView(elementDrag: RefObject<unknown>) {
 
   const enter = () => { pointerInside.current = true }
   const leave = () => { pointerInside.current = false }
-  return { wrapRef, scale, left, top, hand, setHand, space, panning, reset, adjust, start, move, end, click, enter, leave }
+  return { wrapRef, viewport: size, scale, left, top, hand, setHand, space, panning, reset, adjust, focusBounds, start, move, end, click, enter, leave }
 }

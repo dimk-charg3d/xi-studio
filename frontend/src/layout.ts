@@ -8,6 +8,14 @@ export const SLIDE_BOUNDS = { x: 0, y: 0, ...SLIDE_SIZE }
 
 const extent = { x: 'w', y: 'h' } as const
 
+export function boundsBetween(a: Point, b: Point): Bounds {
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }
+}
+
+export function intersects(a: Bounds, b: Bounds) {
+  return a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h
+}
+
 export function enclosingBounds(boxes: Bounds[]): Bounds {
   const x = Math.min(...boxes.map(box => box.x))
   const y = Math.min(...boxes.map(box => box.y))

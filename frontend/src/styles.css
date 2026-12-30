@@ -263,7 +263,7 @@ svg { flex-shrink: 0; }
 .snap-guide { position: absolute; z-index: 200; pointer-events: none; background: var(--accent); }
 .snap-guide.vertical { top: 0; bottom: 0; width: 1px; }
 .snap-guide.horizontal { left: 0; right: 0; height: 1px; }
-.layer-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px; }
+.layer-item { display: grid; position: relative; grid-template-columns: 19px minmax(0, 1fr) auto auto; align-items: center; gap: 4px; }
 
 .template-dialog {
   width: min(520px, calc(100vw - 28px));
@@ -339,3 +339,38 @@ svg { flex-shrink: 0; }
   .tool-group { display: contents; }
   .tool-group h3 { display: none; }
 }
+
+.marquee-box {
+  position: absolute;
+  z-index: 210;
+  border: 1px solid var(--accent);
+  background: #8b9cff25;
+  pointer-events: none;
+}
+.canvas-text-editor {
+  position: absolute;
+  z-index: 220;
+  padding: 3px 6px;
+  resize: none;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.25;
+  user-select: text;
+}
+.layer-grip { display: grid; align-self: stretch; place-items: center; color: var(--muted); cursor: grab; }
+.layer-grip[draggable=false] { opacity: .35; cursor: default; }
+.layer-grip svg { width: 14px; height: 14px; }
+.layer-item[data-drop]::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset-inline: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.layer-item[data-drop=above]::after { top: -3px; }
+.layer-item[data-drop=below]::after { bottom: -3px; }

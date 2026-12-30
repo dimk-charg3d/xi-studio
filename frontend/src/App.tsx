@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { alignOffsets, distributeOffsets, enclosingBounds, SLIDE_BOUNDS, SLIDE_SIZE, snapMovement } from './layout'
+import { alignOffsets, boundsBetween, distributeOffsets, enclosingBounds, intersects, SLIDE_BOUNDS, SLIDE_SIZE, snapMovement } from './layout'
 import type { Axis, Bounds, Guides, Point } from './layout'
 import { useCanvasView } from './useCanvasView'
 import { slidePreviewDocument } from './slidePreview'
@@ -12,8 +12,8 @@ import type { AssetItem, ImageSize } from './assetCatalog'
 
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChartColumn, ChevronDown, Circle, Copy, Download, Hash, Image,
-  Eye, EyeOff, Hand, Layers2, LibraryBig, Lock, Magnet, Minus, MousePointer2, Plus, RectangleHorizontal, Redo2, Save, Slash, Spline,
-  Square, Table2, Trash2, TrendingUp, Type, Undo2, Unlock,
+  Eye, EyeOff, GripVertical, Hand, Layers2, LibraryBig, Lock, Magnet, Minus, MousePointer2, Plus, RectangleHorizontal, Redo2, Save, Slash, Spline,
+  Scan, Square, Table2, Trash2, TrendingUp, Type, Undo2, Unlock,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -395,6 +395,17 @@ const ELEMENT_LABELS = {
   P: 'Плашка', T: 'Текст', IMG: 'Картинка', ARROWS: 'Стрелка', ARC: 'Дуга', N: 'Номер',
   CHART: 'Диаграмма', TABLE: 'Таблица', RECT: 'Прямоугольник', ELLIPSE: 'Эллипс', LINE: 'Линия', KPI: 'KPI-карточка',
 }
+const TOOL_SHORTCUTS: Partial<Record<string, Tool>> = {
+  KeyV: 'select', KeyT: 'T', KeyR: 'RECT', KeyO: 'ELLIPSE', KeyL: 'LINE',
+}
+const SHORTCUT_LABELS = Object.fromEntries(Object.entries(TOOL_SHORTCUTS).map(([code, tool]) => [tool, code.slice(3)]))
+type MarqueeDrag = { pointerId: number; client: Point; start: Point; extend: boolean }
+type LayerDrop = { id: string; side: 'above' | 'below' }
+type CanvasTextEdit = { id: string; slideId: string; value: string }
+
+function isCanvasText(type: Tool) {
+  return type === 'T' || type === 'P' || type === 'N'
+}
 const ARROW_STEP: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
 }
@@ -407,7 +418,7 @@ const PALETTE: [string, string, string][] = [
 ]
 
 const TOOL_HINT: Record<Tool, string> = {
-  select: 'Shift + клик добавляет элемент к выделению. Alt временно отключает привязку.',
+  select: 'Потяните от пустого места, чтобы выделить рамкой. Shift добавляет к выделению.',
   P: 'Клик по слайду поставит плашку. Текст и стиль — в панели справа.',
   T: 'Клик по слайду поставит крупный текст.',
   IMG: 'Клик по слайду поставит картинку. Путь — в панели справа.',
@@ -434,7 +445,14 @@ export default function App() {
   const [preview, setPreview] = useState<{ html: string; token: string; slideId: string; elements: El[] } | null>(null)
   const [measured, setMeasured] = useState<Map<El, Bounds>>(() => new Map())
   const dragRef = useRef<DragState | null>(null)
-  const view = useCanvasView(dragRef)
+  const marqueeDrag = useRef<MarqueeDrag | null>(null)
+  const [marquee, setMarquee] = useState<Bounds | null>(null)
+  const [textEdit, setTextEdit] = useState<CanvasTextEdit | null>(null)
+  const editActive = useRef(false)
+  const canvasTextRef = useRef<HTMLTextAreaElement>(null)
+  const layerDrag = useRef<{ id: string; slideId: string } | null>(null)
+  const [layerDrop, setLayerDrop] = useState<LayerDrop | null>(null)
+  const view = useCanvasView(dragRef, marqueeDrag)
   const { scale } = view
   const [snap, setSnap] = useState(true)
   const [serverId, setServerId] = useState<string | null>(null)
@@ -530,22 +548,57 @@ export default function App() {
     commit({ ...deck, slides: deck.slides.map(s => s.id === active.id
       ? { ...s, elements: s.elements.map(e => e.id === id ? { ...e, ...patch } : e) } : s) })
   }
-  const moveElLayer = (id: string, mode: 'back' | 'down' | 'up' | 'front') => {
-    if (!active) return
-    commit({
-      ...deck,
-      slides: deck.slides.map(s => {
-        if (s.id !== active.id) return s
-        const idx = s.elements.findIndex(e => e.id === id)
-        if (idx < 0) return s
-        const next = s.elements.slice()
-        const [item] = next.splice(idx, 1)
-        const target = mode === 'back' ? 0 : mode === 'front' ? next.length : mode === 'down' ? Math.max(0, idx - 1) : Math.min(next.length, idx + 1)
-        next.splice(target, 0, item)
-        return { ...s, elements: next }
-      }),
-    })
+  const reorderLayer = (from: number, to: number) => {
+    if (from < 0 || from === to) return
+    const elements = [...active.elements]
+    const [item] = elements.splice(from, 1)
+    elements.splice(to, 0, item)
+    patchSlide({ elements })
   }
+
+  const moveElLayer = (id: string, mode: 'back' | 'down' | 'up' | 'front') => {
+    const index = active.elements.findIndex(el => el.id === id)
+    const last = active.elements.length - 1
+    const to = mode === 'back' ? 0 : mode === 'front' ? last
+      : mode === 'down' ? Math.max(0, index - 1) : Math.min(last, index + 1)
+    reorderLayer(index, to)
+  }
+
+  const clearLayerDrag = () => {
+    layerDrag.current = null
+    setLayerDrop(null)
+  }
+
+  const layerDropAt = (event: React.DragEvent<HTMLOListElement>): LayerDrop | null => {
+    if (layerDrag.current?.slideId !== active.id) return null
+    const rows = Array.from(event.currentTarget.querySelectorAll<HTMLLIElement>('[data-layer-id]'))
+    const next = rows.find(row => {
+      const { top, height } = row.getBoundingClientRect()
+      return event.clientY < top + height / 2
+    })
+    const id = (next ?? rows[rows.length - 1])?.dataset.layerId
+    return id && id !== layerDrag.current.id ? { id, side: next ? 'above' : 'below' } : null
+  }
+
+  const moveLayerOver = (event: React.DragEvent<HTMLOListElement>) => {
+    const target = layerDropAt(event)
+    if (!target) { setLayerDrop(null); return }
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    setLayerDrop(previous => previous?.id === target.id && previous.side === target.side ? previous : target)
+  }
+
+  const dropLayer = (event: React.DragEvent<HTMLOListElement>) => {
+    const drop = layerDropAt(event)
+    const dragged = active.elements.findIndex(el => el.id === layerDrag.current?.id)
+    const nearby = active.elements.findIndex(el => el.id === drop?.id)
+    if (!drop || dragged < 0 || nearby < 0) return
+    event.preventDefault()
+    clearLayerDrag()
+    const to = nearby + (drop.side === 'above' ? 1 : 0) - (dragged < nearby ? 1 : 0)
+    reorderLayer(dragged, to)
+  }
+
   const patchBg = (patch: Partial<Bg>) => {
     if (!active) return
     commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, bg: { ...s.bg, ...patch } } : s) })
@@ -779,31 +832,136 @@ export default function App() {
     }
   }, [scale, deck, activeId, snap, preview])
 
+  const clearMarquee = () => {
+    marqueeDrag.current = null
+    setMarquee(null)
+  }
+
+  const selectAtMarquee = (box: Bounds) => active.elements
+    .filter(el => !el.hidden && !el.locked && intersects(box, boundsOf(el)))
+    .map(el => el.id)
+
+  const pointOnStage = (event: { clientX: number; clientY: number }) => {
+    const rect = stageRef.current?.getBoundingClientRect()
+    return {
+      x: (event.clientX - (rect?.left ?? 0)) / scale,
+      y: (event.clientY - (rect?.top ?? 0)) / scale,
+    }
+  }
+
+  const beginMarquee = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (tool !== 'select' || event.button !== 0 || !event.isPrimary || textEdit || dragRef.current) return
+    marqueeDrag.current = {
+      pointerId: event.pointerId,
+      client: { x: event.clientX, y: event.clientY },
+      start: pointOnStage(event),
+      extend: event.shiftKey,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    event.currentTarget.focus({ preventScroll: true })
+  }
+
+  const marqueeAt = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = marqueeDrag.current
+    if (!drag || drag.pointerId !== event.pointerId ||
+      Math.hypot(event.clientX - drag.client.x, event.clientY - drag.client.y) < 4) return null
+    const point = pointOnStage(event)
+    return boundsBetween(drag.start, point)
+  }
+
+  const finishMarquee = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = marqueeDrag.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const box = marqueeAt(event)
+    clearMarquee()
+    const hits = box ? selectAtMarquee(box) : []
+    setSelectedIds(ids => drag.extend ? [...new Set([...ids, ...hits])] : hits)
+  }
+
+  const cancelMarquee = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (marqueeDrag.current?.pointerId === event.pointerId) clearMarquee()
+  }
+
+  const beginTextEdit = (element: El) => {
+    editActive.current = true
+    setSelectedIds([element.id])
+    setTextEdit({ id: element.id, slideId: active.id, value: element.text })
+  }
+
+  const finishTextEdit = (save: boolean) => {
+    if (!editActive.current || !textEdit) return
+    editActive.current = false
+    setTextEdit(null)
+    const element = active.id === textEdit.slideId && active.elements.find(el => el.id === textEdit.id)
+    if (save && element && element.text !== textEdit.value) patchEl(element.id, { text: textEdit.value })
+  }
+
+  const zoomSelection = () => {
+    if (selection.length) view.focusBounds(enclosingBounds(selection.map(boundsOf)))
+  }
+
+  useLayoutEffect(() => {
+    canvasTextRef.current?.focus({ preventScroll: true })
+  }, [textEdit?.id])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
       if (e.defaultPrevented || dragRef.current || catalogMode || templateRef.current?.open ||
         t.closest('input, textarea, select, [contenteditable=true]')) return
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() }
-      if (selection.length && !e.ctrlKey && !e.metaKey && !e.altKey && Object.prototype.hasOwnProperty.call(ARROW_STEP, e.key)) {
+      if (marqueeDrag.current) {
+        if (e.key === 'Escape') { e.preventDefault(); clearMarquee() }
+        return
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        if (e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? redo() : undo() }
+        if (e.code === 'KeyD' && selection.length) { e.preventDefault(); duplicateSelected() }
+        if (e.code === 'KeyA') {
+          e.preventDefault()
+          chooseTool('select')
+          setSelectedIds(active.elements.filter(el => !el.hidden && !el.locked).map(el => el.id))
+        }
+        return
+      }
+      if (e.shiftKey && !e.altKey) {
+        if (e.code === 'Digit1') { e.preventDefault(); view.reset(null) }
+        if (e.code === 'Digit2' && selection.length) { e.preventDefault(); zoomSelection() }
+      }
+      if (!e.shiftKey && !e.altKey) {
+        const next = TOOL_SHORTCUTS[e.code]
+        if (next) { e.preventDefault(); chooseTool(next) }
+        if (e.code === 'KeyH' && !e.repeat) { e.preventDefault(); view.setHand(!view.hand) }
+        if (e.key === 'Enter' && tool === 'select' && selected && isCanvasText(selected.type) && !t.closest('button, summary')) {
+          e.preventDefault()
+          beginTextEdit(selected)
+        }
+      }
+      if (selection.length && !e.altKey && Object.prototype.hasOwnProperty.call(ARROW_STEP, e.key)) {
         const [dx, dy] = ARROW_STEP[e.key]
         const step = e.shiftKey ? 10 : 1
         e.preventDefault()
         moveElements(selection, selection.map(() => ({ x: dx * step, y: dy * step })))
       }
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSelected() }
-      if (e.key === 'Escape') { setTool('select'); setSelectedIds([]); setArrowPts([]); setCursor(null) }
+      if (e.key === 'Escape') { chooseTool('select'); setSelectedIds([]) }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [deck, activeId, selectedIds, past, future, catalogMode])
+    const cancelOnBlur = () => {
+      if (marqueeDrag.current) clearMarquee()
+    }
+    window.addEventListener('blur', cancelOnBlur)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('blur', cancelOnBlur)
+    }
+  }, [deck, activeId, selectedIds, tool, past, future, catalogMode, measured, view.hand, view.focusBounds, view.reset])
 
   const onStageClick = (e: React.MouseEvent) => {
-    if (!stageRef.current) return
-    if (tool === 'select') { setSelectedIds([]); return }
-    const r = stageRef.current.getBoundingClientRect()
-    const x = Math.round((e.clientX - r.left) / scale)
-    const y = Math.round((e.clientY - r.top) / scale)
+    if (!stageRef.current || tool === 'select') return
+    const point = pointOnStage(e)
+    const x = Math.round(point.x)
+    const y = Math.round(point.y)
     if (tool === 'ARROWS' || tool === 'ARC' || tool === 'LINE') {
       if (!arrowPts.length) {
         setArrowPts([{ x, y }])
@@ -955,6 +1113,8 @@ export default function App() {
 
   const bg = active.bg
   const guides = prov?.guides
+  const liveMarquee = marquee ? new Set(selectAtMarquee(marquee)) : null
+  const editingElement = textEdit?.slideId === active.id && active.elements.find(el => el.id === textEdit.id)
   const percent = Math.round(scale * 100)
 
   return (
@@ -980,14 +1140,14 @@ export default function App() {
             <button type="button" className="tool asset-launch" onClick={() => setCatalogMode('insert')}>
               <LibraryBig /> <span>Ассеты</span>
             </button>
-            <button type="button" className="tool" aria-pressed={tool === 'select' && !view.hand} onClick={() => chooseTool('select')}>
+            <button type="button" className="tool" title="Выбрать (V)" aria-keyshortcuts="V" aria-pressed={tool === 'select' && !view.hand} onClick={() => chooseTool('select')}>
               <MousePointer2 /><span>Выбрать</span>
             </button>
             {TOOL_GROUPS.map(([name, tools]) => (
               <div key={name} className="tool-group" role="group" aria-label={name}>
                 <h3>{name}</h3>
                 {tools.map(([id, Icon, label]) => (
-                  <button type="button" key={id} className="tool" title={label} aria-pressed={tool === id && !view.hand} onClick={() => chooseTool(id)}>
+                  <button type="button" key={id} className="tool" title={SHORTCUT_LABELS[id] ? `${label} (${SHORTCUT_LABELS[id]})` : label} aria-keyshortcuts={SHORTCUT_LABELS[id]} aria-pressed={tool === id && !view.hand} onClick={() => chooseTool(id)}>
                     <Icon /><span>{label}</span>
                   </button>
                 ))}
@@ -1005,8 +1165,9 @@ export default function App() {
             </div>
             <div className="canvas-actions" role="group" aria-label="Вид холста">
               <button className="icon-btn" aria-pressed={snap} aria-label="Привязка" title="Привязка (Alt временно отключает)" onClick={() => setSnap(!snap)}><Magnet /></button>
-              <button className="icon-btn" aria-pressed={view.hand} aria-label="Перемещать холст" title="Перемещать холст (Пробел + перетаскивание)" onClick={() => view.setHand(!view.hand)}><Hand /></button>
-              <button className="chip" onClick={() => view.reset(null)}>Вписать</button>
+              <button className="icon-btn" aria-pressed={view.hand} aria-label="Перемещать холст" title="Перемещать холст (H или пробел + перетаскивание)" aria-keyshortcuts="H" onClick={() => view.setHand(!view.hand)}><Hand /></button>
+              <button className="chip" title="Вписать слайд (Shift + 1)" aria-keyshortcuts="Shift+1" onClick={() => view.reset(null)}>Вписать</button>
+              <button className="icon-btn" disabled={!selection.length} title="Приблизить выделение (Shift + 2)" aria-label="Приблизить выделение" aria-keyshortcuts="Shift+2" onClick={zoomSelection}><Scan /></button>
               <button className="chip" onClick={() => view.reset(1)}>100%</button>
               <button className="icon-btn" aria-label="Уменьшить масштаб" title="Уменьшить масштаб" onClick={() => view.adjust(0.8)}><Minus /></button>
               <output className="stage-size" aria-label="Текущий масштаб">{percent}%</output>
@@ -1024,7 +1185,10 @@ export default function App() {
             onPointerCancelCapture={view.end} onLostPointerCapture={view.end} onClickCapture={view.click}>
             <div className="stage" ref={stageRef} tabIndex={0} aria-label="Холст слайда"
               style={{ width: SLIDE_SIZE.w * scale, height: SLIDE_SIZE.h * scale, left: view.left, top: view.top }}
-              onClick={onStageClick} onMouseMove={onStageMove}>
+              onClick={onStageClick} onMouseMove={onStageMove}
+              onPointerDown={beginMarquee} onPointerMove={event => {
+                if (marqueeDrag.current?.pointerId === event.pointerId) setMarquee(marqueeAt(event))
+              }} onPointerUp={finishMarquee} onPointerCancel={cancelMarquee} onLostPointerCapture={cancelMarquee}>
               {preview?.slideId === active.id && <iframe key={preview.token} ref={frameRef} className="slide-iframe" title="Предпросмотр слайда" srcDoc={preview.html} sandbox="allow-scripts" style={{ transform: `scale(${scale})` }} />}
               {arrowPts.length > 0 && (() => {
                 const s0 = arrowPts[0]
@@ -1052,7 +1216,9 @@ export default function App() {
                 const p = prov?.id === el.id ? prov : null
                 const moving = prov?.offset && selection.includes(el) ? prov.offset : null
                 const origin = moving ? { x: el.x + moving.x, y: el.y + moving.y } : p || el
-                const selectedLayer = selectedIds.includes(el.id)
+                const selectedLayer = liveMarquee
+                  ? liveMarquee.has(el.id) || (!!marqueeDrag.current?.extend && selectedIds.includes(el.id))
+                  : selectedIds.includes(el.id)
                 if (el.type === 'ARROWS') {
                   const branches = p?.branches || parseBranches(el.text)
                   return (
@@ -1105,8 +1271,13 @@ export default function App() {
                     className={`el-box${el.type === 'IMG' ? ' img-box' : ''}${selectedLayer ? ' selected' : ''}`}
                     style={{ left: left * scale, top: top * scale, width: Math.max(8, bw * scale), height: Math.max(8, bh * scale), zIndex: 10 + i, pointerEvents: tool === 'select' ? undefined : 'none' }}
                     onPointerDown={e => startDrag(e, el)}
+                    onDoubleClick={event => {
+                      if (tool !== 'select' || event.shiftKey || !isCanvasText(el.type)) return
+                      event.stopPropagation()
+                      beginTextEdit(el)
+                    }}
                     onClick={e => e.stopPropagation()}>
-                    {selected?.id === el.id && (
+                    {!marquee && selected?.id === el.id && (
                       <>
                         <span className="handle nw" />
                         <span className="handle se" onPointerDown={e => startDrag(e, el, 'resize')} />
@@ -1115,7 +1286,7 @@ export default function App() {
                   </div>
                 )
               })}
-              {tool === 'select' && selected && selected.type === 'ARROWS' && (() => {
+              {!marquee && tool === 'select' && selected && selected.type === 'ARROWS' && (() => {
                 const p = prov?.id === selected.id ? prov : null
                 const origin = p || selected
                 const branches = p?.branches || parseBranches(selected.text)
@@ -1129,7 +1300,7 @@ export default function App() {
                   ))
                 )
               })()}
-              {tool === 'select' && selected && isSegment(selected.type) && (() => {
+              {!marquee && tool === 'select' && selected && isSegment(selected.type) && (() => {
                 const p = prov?.id === selected.id ? prov : null
                 const g = arcGeom(p?.x ?? selected.x, p?.y ?? selected.y, p?.w ?? selected.w, p?.h ?? selected.h, p?.curve ?? segmentCurve(selected))
                 return [
@@ -1143,6 +1314,41 @@ export default function App() {
                     onPointerDown={e => startDrag(e, selected, 'arc', idx)}
                     onClick={e => e.stopPropagation()} />
                 ))
+              })()}
+              {marquee && <div className="marquee-box" aria-hidden="true" style={{
+                left: marquee.x * scale, top: marquee.y * scale, width: marquee.w * scale, height: marquee.h * scale,
+              }} />}
+              {textEdit && editingElement && (() => {
+                const box = boundsOf(editingElement)
+                const left = Math.max(0, -view.left)
+                const top = Math.max(0, -view.top)
+                const right = Math.min(view.viewport.w - view.left, SLIDE_SIZE.w * scale)
+                const bottom = Math.min(view.viewport.h - view.top, SLIDE_SIZE.h * scale)
+                const width = Math.max(1, Math.min(right - left, Math.max(150, box.w * scale + 18)))
+                const height = Math.max(1, Math.min(bottom - top, Math.max(42, box.h * scale + 22)))
+                return (
+                  <textarea ref={canvasTextRef} className="canvas-text-editor" aria-label="Текст на холсте"
+                    title="Ctrl / ⌘ + Enter — применить, Esc — отменить"
+                    onFocus={event => event.currentTarget.select()}
+                    rows={editingElement.type === 'N' ? 1 : 2}
+                    style={{ width, height, fontSize: Math.min(42, Math.max(14, editingElement.size * scale)),
+                      left: Math.max(left, Math.min(box.x * scale, right - width)),
+                      top: Math.max(top, Math.min(box.y * scale, bottom - height)) }}
+                    value={textEdit.value} onChange={event => setTextEdit({ ...textEdit, value: event.target.value })}
+                    onPointerDown={event => event.stopPropagation()}
+                    onClick={event => event.stopPropagation()}
+                    onBlur={() => finishTextEdit(true)}
+                    onKeyDown={event => {
+                      if (event.nativeEvent.isComposing) return
+                      if (event.key === 'Escape' ||
+                        (event.key === 'Enter' && (event.ctrlKey || event.metaKey || editingElement.type === 'N'))) {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        finishTextEdit(event.key === 'Enter')
+                        stageRef.current?.focus({ preventScroll: true })
+                      }
+                    }} />
+                )
               })()}
               {guides?.x != null && <span className="snap-guide vertical" style={{ left: guides.x * scale }} />}
               {guides?.y != null && <span className="snap-guide horizontal" style={{ top: guides.y * scale }} />}
@@ -1193,13 +1399,26 @@ export default function App() {
           <details className="layers" open>
             <summary><Layers2 /> Слои <span>{active.elements.length}</span><ChevronDown className="layer-chevron" /></summary>
             {active.elements.length ? (
-              <ol className="layer-list">
+              <ol className="layer-list" onDragOver={moveLayerOver} onDrop={dropLayer} onDragLeave={event => {
+                const rect = event.currentTarget.getBoundingClientRect()
+                if (event.clientX < rect.left || event.clientX > rect.right ||
+                  event.clientY < rect.top || event.clientY > rect.bottom) setLayerDrop(null)
+              }}>
                 {[...active.elements].reverse().map(el => {
                   const type = ELEMENT_LABELS[el.type]
                   const name = el.type === 'IMG' ? el.text.split('/').pop()
                     : isSegment(el.type) || el.type === 'ARROWS' ? '' : el.text.trim()
                   return (
-                    <li key={el.id} className="layer-item">
+                    <li key={el.id} className="layer-item" data-layer-id={el.id}
+                      data-drop={layerDrop?.id === el.id ? layerDrop.side : undefined}>
+                      <span className="layer-grip" draggable={!el.locked} aria-hidden="true"
+                        title={el.locked ? 'Слой заблокирован' : 'Перетащите для смены порядка'}
+                        onDragStart={event => {
+                          layerDrag.current = { id: el.id, slideId: active.id }
+                          event.dataTransfer.effectAllowed = 'move'
+                          event.dataTransfer.setData('application/x-xi-layer', el.id)
+                          event.dataTransfer.setDragImage(event.currentTarget.parentElement ?? event.currentTarget, 14, 14)
+                        }} onDragEnd={clearLayerDrag}><GripVertical /></span>
                       <button className="layer-row" aria-pressed={selectedIds.includes(el.id)}
                         disabled={el.hidden || el.locked}
                         onClick={event => {
@@ -1227,7 +1446,7 @@ export default function App() {
                 <button className="icon-btn" onClick={() => moveElLayer(selected.id, 'up')} disabled={selectedIndex === active.elements.length - 1} title="Поднять слой" aria-label="Поднять слой"><ArrowUp /></button>
                 <button className="icon-btn" onClick={() => moveElLayer(selected.id, 'down')} disabled={selectedIndex === 0} title="Опустить слой" aria-label="Опустить слой"><ArrowDown /></button>
                 </>}
-                <button className="icon-btn" onClick={duplicateSelected} title="Дублировать элемент" aria-label="Дублировать элемент"><Copy /></button>
+                <button className="icon-btn" onClick={duplicateSelected} title="Дублировать элемент (Ctrl / ⌘ + D)" aria-label="Дублировать элемент" aria-keyshortcuts="Control+D Meta+D"><Copy /></button>
                 <button className="icon-btn" onClick={removeSelected} title="Удалить элемент" aria-label="Удалить элемент"><Trash2 /></button>
               </div>
             )}
