@@ -47,12 +47,22 @@ const CURATED: Record<string, Metadata> = {
   'assets/xi/wire_lorenz.png': { title: 'Аттрактор Лоренца', category: 'science', tone: 'green', medium: 'Траектория', tags: 'lorenz хаос математика динамика эффект бабочки' },
   'assets/xi/wire_pulsar.png': { title: 'Магнитное поле пульсара', category: 'space', tone: 'violet', medium: 'Чертёж', tags: 'pulsar звезда астрофизика магнитосфера' },
   'assets/xi/wire_orbit.png': { title: 'Карта орбит', category: 'space', tone: 'amber', medium: 'Чертёж', tags: 'orbital map орбита планета схема эклиптика' },
+  'assets/xi/wire_ethereum.png': { title: 'Ethereum', category: 'crypto', tone: 'violet', medium: 'Чертёж', tags: 'eth эфириум этериум эфир криптовалюта ромб' },
+  'assets/xi/wire_ledger.png': { title: 'Цепочка блоков', category: 'crypto', medium: 'Схема', tags: 'blockchain ledger блокчейн узлы распределенный реестр крипто' },
+  'assets/xi/wire_market_depth.png': { title: 'Глубина рынка', category: 'crypto', tone: 'green', medium: 'Диаграмма', tags: 'order book market depth биржевой стакан ставки заявки bid ask рынок финансы' },
+  'assets/xi/wire_mobius.png': { title: 'Лента Мёбиуса', category: 'science', tone: 'green', medium: 'Чертёж', tags: 'mobius moebius топология поверхность геометрия математика' },
+  'assets/xi/wire_julia.png': { title: 'Множество Жюлиа', category: 'science', tone: 'violet', medium: 'Фрактал', tags: 'julia set множество жюлия комплексная динамика математика' },
+  'assets/xi/wire_fourier.png': { title: 'Гармоники Фурье', category: 'science', medium: 'Диаграмма', tags: 'fourier сигнал синусоида волны частота спектр гармонический синтез' },
+  'assets/xi/wire_saturn.png': { title: 'Кольца Сатурна', category: 'space', tone: 'amber', medium: 'Чертёж', tags: 'saturn кольца планета солнечная система' },
+  'assets/xi/wire_event_horizon.png': { title: 'Горизонт событий', category: 'space', tone: 'amber', medium: 'Точечная графика', tags: 'black hole черная дыра аккреционный диск астрофизика' },
+  'assets/xi/wire_voyager.png': { title: 'Зонд «Вояджер»', category: 'space', tone: 'violet', medium: 'Чертёж', tags: 'voyager вояжер аппарат антенна дальний космос nasa' },
+  'assets/xi/wire_chip_die.png': { title: 'Кристалл микропроцессора', category: 'engineering', tone: 'green', medium: 'Чертёж', tags: 'chip die cpu чип процессор кремний микроэлектроника микросхема' },
 }
 
 export const FEATURED_PATHS = [
   'assets/xi/ascii_bitcoin.png', 'assets/xi/ascii_einstein.png',
-  'assets/xi/wire_tesseract.png', 'assets/xi/wire_lorenz.png',
-  'assets/xi/wire_pulsar.png', 'assets/xi/wire_orbit.png',
+  'assets/xi/wire_ethereum.png', 'assets/xi/wire_julia.png',
+  'assets/xi/wire_event_horizon.png', 'assets/xi/wire_chip_die.png',
 ]
 
 const DEV_NAMES: Record<string, string> = {
