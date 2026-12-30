@@ -5,20 +5,20 @@ import { useCanvasView } from './useCanvasView'
 import { slidePreviewDocument } from './slidePreview'
 import AssetCatalog from './AssetCatalog'
 import DataWidgetInspector from './DataWidgetInspector'
-import { newWidget, WIDGET_HEIGHT, WIDGET_WIDTH } from './dataWidgets'
+import { newWidget, WIDGET_HEIGHT, WIDGET_WIDTH, widgetColor, XI_BLUE, XI_BLUE_ON_LIGHT } from './dataWidgets'
 import type { WidgetData } from './dataWidgets'
-import { renderDataWidget } from './renderDataWidget'
+import { renderDataWidget, renderMetricCard } from './renderDataWidget'
 import type { AssetItem, ImageSize } from './assetCatalog'
 
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChartColumn, ChevronDown, Copy, Download, Hash, Image,
-  Eye, EyeOff, Hand, Layers2, LibraryBig, Lock, Magnet, Minus, MousePointer2, Plus, Redo2, Save, Spline,
-  Square, Table2, Trash2, Type, Undo2, Unlock,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChartColumn, ChevronDown, Circle, Copy, Download, Hash, Image,
+  Eye, EyeOff, Hand, Layers2, LibraryBig, Lock, Magnet, Minus, MousePointer2, Plus, RectangleHorizontal, Redo2, Save, Slash, Spline,
+  Square, Table2, Trash2, TrendingUp, Type, Undo2, Unlock,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
-type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'ARC' | 'N' | 'CHART' | 'TABLE'
-type El = { id: string; type: Exclude<Tool, 'select'>; text: string; data?: WidgetData; hidden?: boolean; locked?: boolean; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; flipX?: boolean; flipY?: boolean; invert?: boolean; rot?: number; curve?: number; dash?: string; arrowEnd?: boolean; radius?: number; strike?: boolean; strikeColor?: string; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
+type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'ARC' | 'N' | 'CHART' | 'TABLE' | 'RECT' | 'ELLIPSE' | 'LINE' | 'KPI'
+type El = { id: string; type: Exclude<Tool, 'select'>; text: string; data?: WidgetData; metricValue?: string; metricNote?: string; metricColor?: string; hidden?: boolean; locked?: boolean; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; flipX?: boolean; flipY?: boolean; invert?: boolean; rot?: number; curve?: number; dash?: string; arrowEnd?: boolean; radius?: number; strike?: boolean; strikeColor?: string; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
 type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg'; cell: number }
 type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; gb?: string; elements: El[]; bg: Bg }
 type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
@@ -32,6 +32,22 @@ const DEFAULT_SETTINGS: Record<string, string> = {
 }
 const bg0 = (): Bg => ({ enabled: false, kind: 'none', intensity: 0.5, opacity: 1, seed: 7, color: 'accent', cell: 12 })
 
+function isShape(type: Tool) {
+  return type === 'RECT' || type === 'ELLIPSE'
+}
+
+function isSegment(type: Tool) {
+  return type === 'ARC' || type === 'LINE'
+}
+
+function hasBoxSize(type: Tool) {
+  return type === 'IMG' || type === 'CHART' || type === 'TABLE' || type === 'KPI' || isShape(type)
+}
+
+function segmentCurve(el: El) {
+  return el.type === 'LINE' ? 0 : el.curve ?? -120
+}
+
 function newEl(type: El['type'], x: number, y: number): El {
   const base: El = { id: uid(), type, text: '', x, y, size: 32, style: 'pa', w: 420, h: 260, color: '#ECECF2', outline: false, stroke: 2, frame: false, frameColor: '#8B9CFF', frameNoFill: true, frameFill: '#161A33', frameFillAlpha: 0.35 }
   if (type === 'CHART' || type === 'TABLE') return {
@@ -39,6 +55,14 @@ function newEl(type: El['type'], x: number, y: number): El {
     text: type === 'CHART' ? 'Диаграмма' : 'Таблица',
     data: newWidget(type === 'CHART' ? 'chart' : 'table'),
   }
+  if (type === 'KPI') return {
+    ...base, w: 600, h: 300, text: 'Выручка', metricValue: '₽ 2,4 млн', metricNote: '+13% к прошлому месяцу',
+  }
+  if (isShape(type)) return {
+    ...base, w: type === 'ELLIPSE' ? 300 : 500, h: type === 'ELLIPSE' ? 230 : 250, color: XI_BLUE,
+    frameColor: XI_BLUE, stroke: 3, radius: 24, opacity: .14,
+  }
+  if (type === 'LINE') return { ...base, w: 320, h: 0, stroke: 4, dash: '', opacity: 1, color: XI_BLUE }
   if (type === 'P') return { ...base, text: 'ключевое', size: 32 }
   if (type === 'T') return { ...base, text: 'Главный тезис', size: 56 }
   if (type === 'IMG') return { ...base, text: 'assets/earth.png', w: 480, h: 300 }
@@ -122,7 +146,7 @@ function loadDeck(): Deck {
             ...e,
             color: e.color || '#ECECF2',
             outline: false,
-            stroke: e.stroke || 2,
+            stroke: isShape(e.type) ? e.stroke ?? 2 : e.stroke || 2,
             frame: !!e.frame,
             frameColor: e.frameColor || '#8B9CFF',
             frameNoFill: e.frameNoFill ?? true,
@@ -158,6 +182,19 @@ function elToDsl(e: El, dark: boolean): string {
     const svg = renderDataWidget(data, e.text, dark, e.w, e.h)
     return `{SVG(${q(svg)}, ${e.x}, ${e.y}, ${e.w}, ${e.h})}`
   }
+  if (e.type === 'KPI') {
+    const svg = renderMetricCard(e.text, e.metricValue ?? '', e.metricNote ?? '', e.metricColor, dark, e.w, e.h)
+    return `{SVG(${q(svg)}, ${e.x}, ${e.y}, ${e.w}, ${e.h})}`
+  }
+  if (isShape(e.type)) {
+    const stroke = Math.max(0, Math.min(e.stroke, e.w / 2, e.h / 2))
+    const inset = stroke / 2
+    const paint = `fill="${widgetColor(e.color, XI_BLUE)}" fill-opacity="${e.opacity ?? .14}" stroke="${widgetColor(e.frameColor, XI_BLUE)}" stroke-width="${stroke}"`
+    const svg = e.type === 'RECT'
+      ? `<rect x="${inset}" y="${inset}" width="${e.w - stroke}" height="${e.h - stroke}" rx="${Math.min(e.radius ?? 0, (e.w - stroke) / 2, (e.h - stroke) / 2)}" ${paint}/>`
+      : `<ellipse cx="${e.w / 2}" cy="${e.h / 2}" rx="${(e.w - stroke) / 2}" ry="${(e.h - stroke) / 2}" ${paint}/>`
+    return `{SVG(${q(svg)}, ${e.x}, ${e.y}, ${e.w}, ${e.h})}`
+  }
   if (e.type === 'P') {
     const ex = strikeCss(e)
     return ex ? `{P(${q(e.text)}, '${e.style}', ${e.size}, ${e.x}, ${e.y}, extra='${ex}')}` : `{P(${q(e.text)}, '${e.style}', ${e.size}, ${e.x}, ${e.y})}`
@@ -191,8 +228,8 @@ function elToDsl(e: El, dark: boolean): string {
     const dashArg = da !== '7 7' ? `, dash=${q(da)}` : ''
     return `{ARROWS([${list}], ${col}${dashArg})}`
   }
-  if (e.type === 'ARC') {
-    const g = arcGeom(e.x, e.y, e.w, e.h, e.curve ?? -120)
+  if (isSegment(e.type)) {
+    const g = arcGeom(e.x, e.y, e.w, e.h, segmentCurve(e))
     const col = e.color || '#8B9CFF'
     const sw = e.stroke || 2
     const op = e.opacity ?? 1
@@ -286,11 +323,11 @@ function arcGeom(x: number, y: number, dx: number, dy: number, curve: number) {
   const x2 = x + dx, y2 = y + dy
   const vx = Math.round(0.25 * x + 0.5 * cx + 0.25 * x2)
   const vy = Math.round(0.25 * y + 0.5 * cy + 0.25 * y2)
-  return { d: `M${x} ${y} Q${cx} ${cy} ${x2} ${y2}`, cx, cy, vx, vy, mx, my, nx, ny, x2, y2 }
+  return { d: curve === 0 ? `M${x} ${y} L${x2} ${y2}` : `M${x} ${y} Q${cx} ${cy} ${x2} ${y2}`, cx, cy, vx, vy, mx, my, nx, ny, x2, y2 }
 }
 
 function elBox(e: El) {
-  if (e.type === 'IMG' || e.type === 'CHART' || e.type === 'TABLE') return { w: e.w, h: e.h }
+  if (hasBoxSize(e.type)) return { w: e.w, h: e.h }
   if (e.type === 'N') return { w: 46, h: 46 }
   if (e.type === 'ARROWS') return { w: Math.max(80, e.w), h: 4 }
   return { w: Math.max(90, e.text.length * e.size * 0.62), h: Math.max(28, e.size * 1.35) }
@@ -302,8 +339,8 @@ function elementBounds(el: El): Bounds {
       x: el.x + pt.x, y: el.y + pt.y, w: 0, h: 0,
     })))
   }
-  if (el.type === 'ARC') {
-    const { cx, cy, x2, y2 } = arcGeom(el.x, el.y, el.w, el.h, el.curve ?? -120)
+  if (isSegment(el.type)) {
+    const { cx, cy, x2, y2 } = arcGeom(el.x, el.y, el.w, el.h, segmentCurve(el))
     const range = (start: number, control: number, end: number) => {
       const t = (start - control) / (start - 2 * control + end)
       const peak = t > 0 && t < 1 ? (1 - t) ** 2 * start + 2 * (1 - t) * t * control + t ** 2 * end : start
@@ -342,19 +379,21 @@ const PARTICLES: [string, string][] = [
   ['particles', 'ЧАСТИЦЫ'], ['stars', 'ЗВЁЗДЫ'], ['twinkle', 'МЕРЦАНИЕ'],
 ]
 
-const TOOLS: [Tool, LucideIcon, string][] = [
-  ['select', MousePointer2, 'Выбрать'],
-  ['P', Square, 'Плашка'],
-  ['T', Type, 'Текст'],
-  ['IMG', Image, 'Картинка'],
-  ['CHART', ChartColumn, 'Диаграмма'],
-  ['TABLE', Table2, 'Таблица'],
-  ['ARROWS', ArrowRight, 'Стрелка'],
-  ['ARC', Spline, 'Дуга'],
-  ['N', Hash, 'Номер'],
+const TOOL_GROUPS: [string, [Tool, LucideIcon, string][]][] = [
+  ['Содержимое', [
+    ['P', Square, 'Плашка'], ['T', Type, 'Текст'], ['IMG', Image, 'Картинка'], ['N', Hash, 'Номер'],
+  ]],
+  ['Фигуры и линии', [
+    ['RECT', RectangleHorizontal, 'Прямоугольник'], ['ELLIPSE', Circle, 'Эллипс'], ['LINE', Slash, 'Линия'],
+    ['ARROWS', ArrowRight, 'Стрелка'], ['ARC', Spline, 'Дуга'],
+  ]],
+  ['Данные', [
+    ['CHART', ChartColumn, 'Диаграмма'], ['TABLE', Table2, 'Таблица'], ['KPI', TrendingUp, 'KPI-карточка'],
+  ]],
 ]
 const ELEMENT_LABELS = {
-  P: 'Плашка', T: 'Текст', IMG: 'Картинка', ARROWS: 'Стрелка', ARC: 'Дуга', N: 'Номер', CHART: 'Диаграмма', TABLE: 'Таблица',
+  P: 'Плашка', T: 'Текст', IMG: 'Картинка', ARROWS: 'Стрелка', ARC: 'Дуга', N: 'Номер',
+  CHART: 'Диаграмма', TABLE: 'Таблица', RECT: 'Прямоугольник', ELLIPSE: 'Эллипс', LINE: 'Линия', KPI: 'KPI-карточка',
 }
 const ARROW_STEP: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
@@ -374,6 +413,10 @@ const TOOL_HINT: Record<Tool, string> = {
   IMG: 'Клик по слайду поставит картинку. Путь — в панели справа.',
   CHART: 'Клик по слайду добавит диаграмму. Вид и данные можно изменить в свойствах.',
   TABLE: 'Клик по слайду добавит таблицу. Заполните ячейки или вставьте данные из буфера.',
+  KPI: 'Клик по слайду добавит карточку. В свойствах можно задать показатель, значение и подпись.',
+  RECT: 'Клик по слайду добавит прямоугольник. В свойствах меняются заливка, обводка и скругление.',
+  ELLIPSE: 'Клик по слайду добавит эллипс. Задайте одинаковую ширину и высоту для круга.',
+  LINE: 'Первый клик задаёт начало линии, второй — конец.',
   ARROWS: 'Shift+клик — поставить доп. точку, обычный клик — завершить. Двойной клик по линии — добавить точку.',
   ARC: 'Первый клик — начало дуги, второй — конец. За среднюю точку можно гнуть дугу.',
   N: 'Клик по слайду поставит пронумерованный кружок.',
@@ -510,7 +553,7 @@ export default function App() {
   const addEl = (type: El['type'], x: number, y: number) => {
     if (!active) return
     const base = newEl(type, x, y)
-    const el = base.data ? {
+    const el = hasBoxSize(type) && type !== 'IMG' ? {
       ...base,
       x: Math.max(0, Math.min(x, SLIDE_SIZE.w - base.w)),
       y: Math.max(0, Math.min(y, SLIDE_SIZE.h - base.h)),
@@ -605,7 +648,7 @@ export default function App() {
       for (const rect of bounds.slice(0, preview.elements.length)) {
         if (!rect || !Number.isInteger(rect.i)) continue
         const el = preview.elements[rect.i]
-        if (!el || el.type === 'ARROWS' || el.type === 'ARC') continue
+        if (!el || el.type === 'ARROWS' || isSegment(el.type)) continue
         const { x, y, w, h } = rect
         if ([x, y, w, h].every(Number.isFinite) && w > 0 && h > 0) next.set(el, { x, y, w, h })
       }
@@ -630,7 +673,7 @@ export default function App() {
       if (!d || e.pointerId !== d.pointerId) return
       lastPointer = e
       const { id, x, y, w, h, size } = d.source
-      const curve = d.source.curve ?? -120
+      const curve = segmentCurve(d.source)
       const dx = (e.clientX - d.pointer.x) / scale
       const dy = (e.clientY - d.pointer.y) / scale
       if (Math.hypot(e.clientX - d.pointer.x, e.clientY - d.pointer.y) > 2) d.moved = true
@@ -707,7 +750,7 @@ export default function App() {
       if (offset) moveElements(d.group, d.group.map(() => offset))
       else if (p.kind === 'vertex' && p.branches) patchEl(id, { text: branchesToText(p.branches) })
       else if (p.kind === 'arc') patchEl(id, { x: p.x, y: p.y, w: p.w, h: p.h, curve: p.curve })
-      else if (type === 'IMG' || type === 'CHART' || type === 'TABLE') patchEl(id, { w: p.w, h: p.h })
+      else if (hasBoxSize(type)) patchEl(id, { w: p.w, h: p.h })
       else if (p.size != null) patchEl(id, { size: p.size })
     }
     const onMove = (e: PointerEvent) => move(e)
@@ -761,7 +804,7 @@ export default function App() {
     const r = stageRef.current.getBoundingClientRect()
     const x = Math.round((e.clientX - r.left) / scale)
     const y = Math.round((e.clientY - r.top) / scale)
-    if (tool === 'ARROWS' || tool === 'ARC') {
+    if (tool === 'ARROWS' || tool === 'ARC' || tool === 'LINE') {
       if (!arrowPts.length) {
         setArrowPts([{ x, y }])
         return
@@ -776,8 +819,9 @@ export default function App() {
       }
       const s0 = arrowPts[0]
       let el: El
-      if (tool === 'ARC') {
-        el = { ...newEl('ARC', s0.x, s0.y), w: x - s0.x, h: y - s0.y }
+      if (tool === 'ARC' || tool === 'LINE') {
+        if (x === s0.x && y === s0.y) return
+        el = { ...newEl(tool, s0.x, s0.y), w: x - s0.x, h: y - s0.y }
       } else if (arrowPts.length === 1) {
         const dx = x - s0.x, dy = y - s0.y
         el = {
@@ -858,6 +902,13 @@ export default function App() {
     stageRef.current?.focus({ preventScroll: true })
   }
 
+  const chooseTool = (next: Tool) => {
+    view.setHand(false)
+    setArrowPts([])
+    setCursor(null)
+    setTool(next)
+  }
+
   const chooseAsset = (asset: AssetItem, size: ImageSize, invert: boolean) => {
     const replacing = catalogMode === 'replace' && selected?.type === 'IMG' ? selected : null
     if (!catalogMode || (catalogMode === 'replace' && !replacing)) return
@@ -929,10 +980,18 @@ export default function App() {
             <button type="button" className="tool asset-launch" onClick={() => setCatalogMode('insert')}>
               <LibraryBig /> <span>Ассеты</span>
             </button>
-            {TOOLS.map(([id, Icon, label]) => (
-              <button key={id} className="tool" aria-pressed={tool === id && !view.hand} onClick={() => { view.setHand(false); setTool(id) }}>
-                <Icon /><span>{label}</span>
-              </button>
+            <button type="button" className="tool" aria-pressed={tool === 'select' && !view.hand} onClick={() => chooseTool('select')}>
+              <MousePointer2 /><span>Выбрать</span>
+            </button>
+            {TOOL_GROUPS.map(([name, tools]) => (
+              <div key={name} className="tool-group" role="group" aria-label={name}>
+                <h3>{name}</h3>
+                {tools.map(([id, Icon, label]) => (
+                  <button type="button" key={id} className="tool" title={label} aria-pressed={tool === id && !view.hand} onClick={() => chooseTool(id)}>
+                    <Icon /><span>{label}</span>
+                  </button>
+                ))}
+              </div>
             ))}
           </div>
           <p className="hint">{TOOL_HINT[tool]}</p>
@@ -955,7 +1014,7 @@ export default function App() {
             </div>
             {arrowPts.length > 0 && (
               <span className="note draw-hint">
-                {`${tool === 'ARC' ? 'Дуга' : 'Стрелка'} · ${arrowPts.length} т. · ${tool === 'ARROWS' ? 'Shift + клик добавляет точку, ' : ''}клик завершает линию`}
+                {`${tool === 'select' ? '' : ELEMENT_LABELS[tool]} · ${arrowPts.length} т. · ${tool === 'ARROWS' ? 'Shift + клик добавляет точку, ' : ''}клик завершает линию`}
               </span>
             )}
           </div>
@@ -972,8 +1031,8 @@ export default function App() {
                 const cPt = cursor || arrowPts[arrowPts.length - 1]
                 return (
                   <svg className="arrow-preview" width="1920" height="1080" style={{ transform: `scale(${scale})` }}>
-                    {tool === 'ARC' ? (
-                      <path d={arcGeom(s0.x, s0.y, cPt.x - s0.x, cPt.y - s0.y, -120).d}
+                    {isSegment(tool) ? (
+                      <path d={arcGeom(s0.x, s0.y, cPt.x - s0.x, cPt.y - s0.y, tool === 'LINE' ? 0 : -120).d}
                         fill="none" stroke="#8B9CFF" strokeWidth="2" strokeDasharray="7 7" />
                     ) : arrowPts.length === 1 ? (
                       <path d={`M${s0.x} ${s0.y} H${cPt.x} V${cPt.y}`}
@@ -1018,10 +1077,10 @@ export default function App() {
                     </svg>
                   )
                 }
-                if (el.type === 'ARC') {
+                if (isSegment(el.type)) {
                   const ax = origin.x, ay = origin.y
                   const aw = p?.w ?? el.w, ah = p?.h ?? el.h
-                  const ac = p?.curve ?? el.curve ?? -120
+                  const ac = p?.curve ?? segmentCurve(el)
                   const g = arcGeom(ax, ay, aw, ah, ac)
                   return (
                     <svg key={el.id} className="arrow-hit" width="1920" height="1080"
@@ -1070,14 +1129,14 @@ export default function App() {
                   ))
                 )
               })()}
-              {tool === 'select' && selected && selected.type === 'ARC' && (() => {
+              {tool === 'select' && selected && isSegment(selected.type) && (() => {
                 const p = prov?.id === selected.id ? prov : null
-                const g = arcGeom(p?.x ?? selected.x, p?.y ?? selected.y, p?.w ?? selected.w, p?.h ?? selected.h, p?.curve ?? selected.curve ?? -120)
+                const g = arcGeom(p?.x ?? selected.x, p?.y ?? selected.y, p?.w ?? selected.w, p?.h ?? selected.h, p?.curve ?? segmentCurve(selected))
                 return [
                   { x: p?.x ?? selected.x, y: p?.y ?? selected.y },
                   { x: g.vx, y: g.vy },
                   { x: g.x2, y: g.y2 },
-                ].map((pt, idx) => (
+                ].map((pt, idx) => idx === 1 && selected.type === 'LINE' ? null : (
                   <span key={idx}
                     className="vertex-handle"
                     style={{ left: pt.x * scale, top: pt.y * scale }}
@@ -1138,7 +1197,7 @@ export default function App() {
                 {[...active.elements].reverse().map(el => {
                   const type = ELEMENT_LABELS[el.type]
                   const name = el.type === 'IMG' ? el.text.split('/').pop()
-                    : el.type === 'ARC' || el.type === 'ARROWS' ? '' : el.text.trim()
+                    : isSegment(el.type) || el.type === 'ARROWS' ? '' : el.text.trim()
                   return (
                     <li key={el.id} className="layer-item">
                       <button className="layer-row" aria-pressed={selectedIds.includes(el.id)}
@@ -1195,7 +1254,7 @@ export default function App() {
             </section>
           ) : selected ? (
             <div className="section">
-              <h3>{selectedWidget ? ELEMENT_LABELS[selected.type] : `Элемент · ${selected.type}`}</h3>
+              <h3>{selectedWidget || selected.type === 'KPI' || isShape(selected.type) || selected.type === 'LINE' ? ELEMENT_LABELS[selected.type] : `Элемент · ${selected.type}`}</h3>
               {selectedWidget ? (
                 <>
                   <DataWidgetInspector key={selected.id} data={selectedWidget} title={selected.text} dark={baseTheme === 'night'}
@@ -1208,6 +1267,23 @@ export default function App() {
                     <label htmlFor="widget-height">Высота</label>
                     <input id="widget-height" type="number" min={24} value={selected.h} onChange={e => patchEl(selected.id, { h: Math.max(24, +e.target.value) })} />
                   </div>
+                </>
+              ) : selected.type === 'KPI' ? (
+                <>
+                  <div className="field"><label htmlFor="kpi-title">Показатель</label><input id="kpi-title" value={selected.text} onChange={e => patchEl(selected.id, { text: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="kpi-value">Значение</label><input id="kpi-value" value={selected.metricValue ?? ''} onChange={e => patchEl(selected.id, { metricValue: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="kpi-note">Подпись</label><input id="kpi-note" value={selected.metricNote ?? ''} onChange={e => patchEl(selected.id, { metricNote: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="kpi-color">Акцент</label><input id="kpi-color" type="color" value={widgetColor(selected.metricColor, baseTheme === 'night' ? XI_BLUE : XI_BLUE_ON_LIGHT)} onChange={e => patchEl(selected.id, { metricColor: e.target.value })} /></div>
+                </>
+              ) : isShape(selected.type) ? (
+                <>
+                  <div className="field"><label htmlFor="shape-fill">Заливка</label><input id="shape-fill" type="color" value={selected.color} onChange={e => patchEl(selected.id, { color: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="shape-opacity">Плотность</label><input id="shape-opacity" type="range" min="0" max="1" step=".01" value={selected.opacity ?? .14} onChange={e => patchEl(selected.id, { opacity: +e.target.value })} /><span className="note">{Math.round((selected.opacity ?? .14) * 100)}%</span></div>
+                  <div className="field"><label htmlFor="shape-stroke">Контур</label><input id="shape-stroke" type="color" value={selected.frameColor} onChange={e => patchEl(selected.id, { frameColor: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="shape-width">Толщина</label><input id="shape-width" type="range" min="0" max="24" value={selected.stroke} onChange={e => patchEl(selected.id, { stroke: +e.target.value })} /><span className="note">{selected.stroke}px</span></div>
+                  {selected.type === 'RECT' && (
+                    <div className="field"><label htmlFor="shape-radius">Скругление</label><input id="shape-radius" type="range" min="0" max="120" value={selected.radius ?? 0} onChange={e => patchEl(selected.id, { radius: +e.target.value })} /><span className="note">{selected.radius ?? 0}px</span></div>
+                  )}
                 </>
               ) : selected.type === 'ARROWS' ? (
                 <>
@@ -1267,7 +1343,7 @@ export default function App() {
                   </div>
                   <div className="field"><label>Путь</label><textarea value={selected.text} onChange={e => patchEl(selected.id, { text: e.target.value })} /></div>
                 </>
-              ) : selected.type === 'ARC' ? (
+              ) : isSegment(selected.type) ? (
                 <>
                   <div className="field"><label>Цвет</label>
                     <select value={selected.color || '#8B9CFF'} onChange={e => patchEl(selected.id, { color: e.target.value })}>
@@ -1280,7 +1356,7 @@ export default function App() {
                     <input type="color" value={selected.color || '#8B9CFF'} onChange={e => patchEl(selected.id, { color: e.target.value })} />
                   </div>
                   <div className="field"><label>Толщина</label><input className="range" type="range" min="1" max="12" step="0.5" value={selected.stroke || 2} onChange={e => patchEl(selected.id, { stroke: +e.target.value })} /><span className="note">{selected.stroke || 2}px</span></div>
-                  <div className="field"><label>Прогиб</label><input className="range" type="range" min="-450" max="450" step="5" value={selected.curve ?? -120} onChange={e => patchEl(selected.id, { curve: +e.target.value })} /><button className="chip" onClick={() => patchEl(selected.id, { curve: -(selected.curve ?? -120) })}>⇅</button></div>
+                  {selected.type === 'ARC' && <div className="field"><label>Прогиб</label><input className="range" type="range" min="-450" max="450" step="5" value={selected.curve ?? -120} onChange={e => patchEl(selected.id, { curve: +e.target.value })} /><button className="chip" onClick={() => patchEl(selected.id, { curve: -(selected.curve ?? -120) })}>⇅</button></div>}
                   <div className="field"><label>Пунктир</label><input value={selected.dash ?? '6 6'} onChange={e => patchEl(selected.id, { dash: e.target.value })} placeholder="6 6 (пусто = сплошная)" /></div>
                   <div className="chips" style={{ marginBottom: 6 }}>
                     {[['', 'Сплошная'], ['6 6', 'Пунктир'], ['14 8', 'Длинный'], ['2 6', 'Точки']].map(([dVal, dLbl]) => (
@@ -1289,7 +1365,7 @@ export default function App() {
                     ))}
                   </div>
                   <div className="field"><label>Прозрачн.</label><input className="range" type="range" min="0.1" max="1" step="0.05" value={selected.opacity ?? 1} onChange={e => patchEl(selected.id, { opacity: +e.target.value })} /><span className="note">{Math.round((selected.opacity ?? 1) * 100)}%</span></div>
-                  <div className="field"><label>Наконечник</label><input type="checkbox" checked={!!selected.arrowEnd} onChange={e => patchEl(selected.id, { arrowEnd: e.target.checked })} /></div>
+                  {selected.type === 'ARC' && <div className="field"><label>Наконечник</label><input type="checkbox" checked={!!selected.arrowEnd} onChange={e => patchEl(selected.id, { arrowEnd: e.target.checked })} /></div>}
                   <div className="field"><label>Сдвиг W/H</label><input type="number" value={selected.w} onChange={e => patchEl(selected.id, { w: +e.target.value })} /><input type="number" value={selected.h} onChange={e => patchEl(selected.id, { h: +e.target.value })} /></div>
                 </>
               ) : (
@@ -1374,6 +1450,12 @@ export default function App() {
                       <input type="color" value={selected.strikeColor || deck.settings.accent} onChange={e => patchEl(selected.id, { strikeColor: e.target.value })} />
                     </div>
                   )}
+                </>
+              )}
+              {(isShape(selected.type) || selected.type === 'KPI') && (
+                <>
+                  <div className="field"><label htmlFor="element-width">Ширина</label><input id="element-width" type="number" min="24" value={selected.w} onChange={e => patchEl(selected.id, { w: Math.max(24, +e.target.value) })} /></div>
+                  <div className="field"><label htmlFor="element-height">Высота</label><input id="element-height" type="number" min="24" value={selected.h} onChange={e => patchEl(selected.id, { h: Math.max(24, +e.target.value) })} /></div>
                 </>
               )}
               <div className="field"><label>X / Y</label><input type="number" value={selected.x} onChange={e => patchEl(selected.id, { x: +e.target.value })} /><input type="number" value={selected.y} onChange={e => patchEl(selected.id, { y: +e.target.value })} /></div>

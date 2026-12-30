@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { MAX_CHART_ROWS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, parseCells, tableText,
+import { MAX_CHART_ROWS, MAX_DONUT_ROWS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, XI_BLUE, XI_BLUE_ON_LIGHT, parseCells, tableText,
   widgetColor, widgetContent, widgetSource, withWidgetSource } from './dataWidgets'
 import type { ChartKind, WidgetData } from './dataWidgets'
 
@@ -13,11 +13,13 @@ export default function DataWidgetInspector({ data, title, dark, onTitle, onChan
   const id = useId()
   const chart = data.type === 'chart'
   const depth = chart && data.kind === 'depth'
+  const scatter = chart && data.kind === 'scatter'
+  const donut = chart && data.kind === 'donut'
   const source = widgetSource(data)
   const { rows, error: parseError } = parseCells(source)
   const content = widgetContent(data)
   const issue = 'error' in content ? content.error : null
-  const maxRows = chart ? MAX_CHART_ROWS : MAX_TABLE_ROWS
+  const maxRows = donut ? MAX_DONUT_ROWS : chart ? MAX_CHART_ROWS : MAX_TABLE_ROWS
   const maxColumns = chart ? (depth ? 3 : 2) : MAX_TABLE_COLUMNS
   const columns = Math.max(chart ? maxColumns : 1, ...rows.map(row => row.length))
   const gridShown = !parseError && rows.length <= maxRows && columns <= maxColumns
@@ -51,19 +53,26 @@ export default function DataWidgetInspector({ data, title, dark, onTitle, onChan
             <label htmlFor={`${id}-kind`}>Вид</label>
             <select id={`${id}-kind`} value={data.kind} onChange={event => onChange({ ...data, kind: event.target.value as ChartKind })}>
               <option value="bar">Столбчатая</option>
+              <option value="horizontal">Горизонтальная</option>
               <option value="line">Линейная</option>
+              <option value="donut">Кольцевая</option>
+              <option value="scatter">Точечная</option>
               <option value="depth">Глубина рынка</option>
             </select>
           </div>
-          <div className="field">
-            <label htmlFor={`${id}-x`}>Ось X</label>
-            <input id={`${id}-x`} value={data.xLabel ?? ''} placeholder="Из шапки" onChange={event => onChange({ ...data, xLabel: event.target.value })} />
-          </div>
-          <div className="field">
-            <label htmlFor={`${id}-y`}>Ось Y</label>
-            <input id={`${id}-y`} value={data.yLabel ?? ''} placeholder={depth ? 'Накопленный объём' : 'Из шапки'}
-              onChange={event => onChange({ ...data, yLabel: event.target.value })} />
-          </div>
+          {!donut && (
+            <>
+              <div className="field">
+                <label htmlFor={`${id}-x`}>Ось X</label>
+                <input id={`${id}-x`} value={data.xLabel ?? ''} placeholder="Из шапки" onChange={event => onChange({ ...data, xLabel: event.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor={`${id}-y`}>Ось Y</label>
+                <input id={`${id}-y`} value={data.yLabel ?? ''} placeholder={depth ? 'Накопленный объём' : 'Из шапки'}
+                  onChange={event => onChange({ ...data, yLabel: event.target.value })} />
+              </div>
+            </>
+          )}
         </>
       ) : (
         <div className="widget-options">
@@ -75,9 +84,9 @@ export default function DataWidgetInspector({ data, title, dark, onTitle, onChan
       )}
       <div className="widget-options">
         <label>
-          <input type="color" value={widgetColor(data.color, dark ? '#7ddbc4' : '#147663')}
+          <input type="color" value={widgetColor(data.color, dark ? XI_BLUE : XI_BLUE_ON_LIGHT)}
             onChange={event => onChange({ ...data, color: event.target.value })} />
-          {depth ? 'Покупка' : chart ? 'Цвет ряда' : 'Акцент'}
+          {depth ? 'Покупка' : donut ? 'Первый сектор' : chart ? 'Цвет ряда' : 'Акцент'}
         </label>
         {depth && (
           <label>
@@ -91,7 +100,8 @@ export default function DataWidgetInspector({ data, title, dark, onTitle, onChan
       <div className="widget-data">
         <h4>Данные</h4>
         {depth && <p className="note">Указывайте цену и объём заявки в соответствующем столбце. Накопленный объём рассчитывается автоматически.</p>}
-        {chart && !depth && <p className="note">Первая строка — заголовки. Два столбца: подпись и значение.</p>}
+        {chart && !depth && <p className="note">Первая строка — заголовки. {scatter
+          ? 'Два числовых столбца: X и Y.' : 'Два столбца: подпись и значение.'}</p>}
         {gridShown && rows.length > 0 && (
           <div className="widget-grid-wrap">
             <table className="widget-grid" aria-label="Ячейки данных">

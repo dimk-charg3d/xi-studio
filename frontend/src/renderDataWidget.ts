@@ -1,4 +1,4 @@
-import { WIDGET_HEIGHT, WIDGET_WIDTH, widgetColor, widgetContent } from './dataWidgets'
+import { WIDGET_HEIGHT, WIDGET_WIDTH, XI_BLUE, XI_BLUE_ON_LIGHT, widgetColor, widgetContent } from './dataWidgets'
 import type { WidgetData } from './dataWidgets'
 
 const W = WIDGET_WIDTH
@@ -16,7 +16,7 @@ function priceFormatter(minimum: number, maximum: number) {
   const step = (maximum - minimum) / 4
   const fractionalDigits = Math.max(0, Math.min(20, 1 - Math.floor(Math.log10(step))))
   const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: fractionalDigits })
-  return (value: number) => value > 0 && value < 1e-12 ? value.toExponential(3) : format.format(value)
+  return (value: number) => value !== 0 && Math.abs(value) < 1e-12 ? value.toExponential(3) : format.format(value)
 }
 
 function escaped(value: string) {
@@ -55,10 +55,44 @@ function chunkLabel(label: string, width: number, size: number) {
   return shortened(label, Math.max(2, Math.floor(width / (size * .63))))
 }
 
+function widgetTheme(dark: boolean) {
+  return dark
+    ? { panel: '#151c31', ink: '#edf1ff', muted: '#a9b5d1', line: '#354162', accent: XI_BLUE, ask: '#f6a0ad' }
+    : { panel: '#f4f5ff', ink: '#172044', muted: '#49577b', line: '#c8cfe6', accent: XI_BLUE_ON_LIGHT, ask: '#a6374e' }
+}
+
+export function renderMetricCard(title: string, value: string, note: string, color: string | undefined, dark: boolean, width: number, height: number) {
+  const colors = widgetTheme(dark)
+  const accent = widgetColor(color, colors.accent)
+  const metric = shortened(value.trim() || '—', 24)
+  const size = Math.min(115, 640 / Math.max(1, metric.length))
+  return `<g transform="scale(${width / 640} ${height / 320})" font-family="M, monospace">`
+    + `<title>${escaped(title || 'KPI-карточка')}</title>`
+    + rect(0, 0, 640, 320, colors.panel, 1, 21)
+    + rect(27, 38, 6, 244, accent, 1, 3)
+    + text(chunkLabel(title, 540, 27), 57, 78, colors.ink, 27, 'start', 650)
+    + text(metric, 57, 190, accent, size, 'start', 700)
+    + line(57, 221, 603, 221, colors.line)
+    + text(chunkLabel(note, 540, 22), 57, 267, colors.muted, 22)
+    + '</g>'
+}
+
+function numericalScale(values: number[], start: number, end: number, includeZero = false) {
+  const limits = includeZero ? [0, ...values] : values
+  const low = Math.min(...limits)
+  const high = Math.max(...limits)
+  const padding = low === high ? Math.abs(low) * .1 || 1 : includeZero ? 0 : (high - low) * .06
+  const min = low - padding
+  const max = high + padding
+  return {
+    position: (value: number) => start + (value - min) / (max - min) * (end - start),
+    ticks: Array.from({ length: 5 }, (_, i) => min + (max - min) * i / 4),
+    format: priceFormatter(min, max),
+  }
+}
+
 export function renderDataWidget(data: WidgetData, title: string, dark: boolean, width: number, height: number) {
-  const colors = dark
-    ? { panel: '#121b23', ink: '#edf4f8', muted: '#a9beca', line: '#314351', accent: '#7ddbc4', ask: '#f6a0ad' }
-    : { panel: '#f4f8f9', ink: '#12232d', muted: '#465f70', line: '#c4d2da', accent: '#147663', ask: '#a6374e' }
+  const colors = widgetTheme(dark)
   const main = widgetColor(data.color, colors.accent)
   const heading = title ? text(shortened(title, 43), 38, 57, colors.ink, 36, 'start', 650) : ''
   const content = widgetContent(data)
@@ -89,7 +123,62 @@ export function renderDataWidget(data: WidgetData, title: string, dark: boolean,
       }).join('')
       return fill + cells + line(38, top + rowHeight, 922, top + rowHeight, colors.line)
     }).join('')
-  } else if (data.type === 'chart') {
+  } else if (data.type === 'chart' && content.kind === 'scatter') {
+    const { points, header } = content
+    const x = numericalScale(points.map(point => point.x), plot.left, plot.right)
+    const y = numericalScale(points.map(point => point.y), plot.bottom, plot.top)
+    graphic = x.ticks.map(value => line(x.position(value), plot.top, x.position(value), plot.bottom, colors.line)
+      + text(x.format(value), x.position(value), 486, colors.muted, 17, 'middle')).join('')
+      + y.ticks.map(value => line(plot.left, y.position(value), plot.right, y.position(value), colors.line)
+        + text(y.format(value), plot.left - 13, y.position(value) + 6, colors.muted, 16, 'end')).join('')
+      + text(shortened(data.xLabel?.trim() || header[0], 45), (plot.left + plot.right) / 2, 529, colors.muted, 18, 'middle')
+      + text(shortened(data.yLabel?.trim() || header[1], 35), plot.left, 86, colors.muted, 16)
+      + points.map(point => `<circle cx="${x.position(point.x)}" cy="${y.position(point.y)}" r="6" fill="${main}" fill-opacity=".85"/>`).join('')
+  } else if (data.type === 'chart' && content.kind === 'series' && data.kind === 'donut') {
+    const palette = dark
+      ? [main, '#62d1ed', '#aa87f7', '#f0b76c', '#ec91aa', '#73cebd', '#6385df', '#c4cde5']
+      : [main, '#1e7091', '#744dab', '#a76515', '#ac4568', '#167864', '#3261a9', '#647596']
+    const visible = content.items.filter(item => item.value > 0)
+    const total = visible.reduce((sum, item) => sum + item.value, 0)
+    const circumference = 2 * Math.PI * 143
+    let offset = 0
+    const segments = visible.map(({ value }, i) => {
+      const length = value / total * circumference
+      const gap = visible.length > 1 ? Math.min(4, length * .35) : 0
+      const dash = `<circle cx="264" cy="298" r="143" transform="rotate(-90 264 298)" fill="none" stroke="${palette[i]}" stroke-width="52" stroke-dasharray="${length - gap} ${circumference}" stroke-dashoffset="${-offset}"/>`
+      offset += length
+      return dash
+    }).join('')
+    const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1 })
+    const start = 298 - (visible.length - 1) * 22
+    const legend = visible.map((item, i) => {
+      const y = start + i * 44
+      return rect(484, y - 15, 16, 16, palette[i], 1, 3)
+        + text(chunkLabel(item.label, 277, 23), 516, y, colors.ink, 23)
+        + text(percent.format(item.value / total), 913, y, colors.ink, 23, 'end', 650)
+    }).join('')
+    graphic = segments + legend
+      + text(shortened(formatTick(total), 11), 264, 298, colors.ink, 39, 'middle', 700)
+      + text('Всего', 264, 336, colors.muted, 21, 'middle')
+  } else if (data.type === 'chart' && content.kind === 'series' && data.kind === 'horizontal') {
+    const left = 250
+    const x = numericalScale(content.items.map(item => item.value), left, plot.right, true)
+    const slot = plotHeight / content.items.length
+    const height = Math.min(39, slot * .6)
+    const stride = Math.ceil(content.items.length / 12)
+    graphic = x.ticks.map(value => line(x.position(value), plot.top, x.position(value), plot.bottom, colors.line)
+      + text(x.format(value), x.position(value), 486, colors.muted, 17, 'middle')).join('')
+      + line(x.position(0), plot.top, x.position(0), plot.bottom, colors.muted)
+      + text(shortened(data.xLabel?.trim() || content.header[1], 45), (left + plot.right) / 2, 529, colors.muted, 18, 'middle')
+      + text(shortened(data.yLabel?.trim() || content.header[0], 20), left - 12, 86, colors.muted, 16, 'end')
+      + content.items.map((item, i) => {
+        const y = plot.top + slot * (i + .5)
+        const end = x.position(item.value)
+        const zero = x.position(0)
+        const bar = rect(Math.min(end, zero), y - height / 2, Math.max(1, Math.abs(zero - end)), height, main, .9, 3)
+        return bar + (i % stride === 0 ? text(chunkLabel(item.label, left - 44, 18), left - 12, y + 6, colors.ink, 18, 'end') : '')
+      }).join('')
+  } else if (data.type === 'chart' && (content.kind === 'series' || content.kind === 'depth')) {
     const depth = content.kind === 'depth'
     const values = depth ? [...content.bids, ...content.asks].map(point => point.y) : content.items.map(item => item.value)
     const { y, ticks } = axis(Math.min(0, ...values), Math.max(0, ...values))
