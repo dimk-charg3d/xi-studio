@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import {
-  ArrowRight, Download, Hash, Image, Layers2, MousePointer2, Plus, Redo2,
-  Trash2, Save, Spline, Square, Type, Undo2,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, Copy, Download, Hash, Image,
+  Layers2, MousePointer2, Plus, Redo2, Save, Spline, Square, Trash2, Type, Undo2,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -240,6 +240,12 @@ const TOOLS: [Tool, LucideIcon, string][] = [
   ['ARC', Spline, 'Дуга'],
   ['N', Hash, 'Номер'],
 ]
+const ELEMENT_LABELS = {
+  P: 'Плашка', T: 'Текст', IMG: 'Картинка', ARROWS: 'Стрелка', ARC: 'Дуга', N: 'Номер',
+}
+const ARROW_STEP: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+}
 const PALETTE: [string, string, string][] = [
   ['Синий', '#8B9CFF', '#4B55D6'],
   ['Зелёный', '#7FE0B5', '#1E8E5A'],
@@ -283,7 +289,9 @@ export default function App() {
   const [prov, setProv] = useState<Prov | null>(null)
 
   const active = deck.slides.find(s => s.id === activeId) || deck.slides[0]
+  const activeIndex = deck.slides.indexOf(active)
   const selected = active?.elements.find(e => e.id === selectedId) || null
+  const selectedIndex = selected ? active.elements.indexOf(selected) : -1
 
   const commit = (next: Deck) => {
     setPast(p => [...p.slice(-49), deck])
@@ -301,6 +309,45 @@ export default function App() {
     setPast(p => [...p, deck])
     setDeck(future[0])
     setFuture(f => f.slice(1))
+  }
+
+  const selectSlide = (id: string) => {
+    setActiveId(id)
+    setSelectedId(null)
+    setArrowPts([])
+    setCursor(null)
+  }
+
+  const insertSlide = (slide: Slide, index: number) => {
+    const slides = [...deck.slides]
+    slides.splice(index, 0, slide)
+    commit({ ...deck, slides })
+    selectSlide(slide.id)
+  }
+
+  const duplicateSlide = () => {
+    insertSlide({
+      ...active,
+      id: uid(),
+      title: `${active.title || 'Слайд'} — копия`,
+      elements: active.elements.map(el => ({ ...el, id: uid() })),
+    }, activeIndex + 1)
+  }
+
+  const moveSlide = (direction: -1 | 1) => {
+    const target = activeIndex + direction
+    if (target < 0 || target >= deck.slides.length) return
+    const slides = [...deck.slides]
+    slides[activeIndex] = slides[target]
+    slides[target] = active
+    commit({ ...deck, slides })
+  }
+
+  const removeSlide = () => {
+    if (deck.slides.length < 2) return
+    const slides = deck.slides.filter(slide => slide.id !== active.id)
+    commit({ ...deck, slides })
+    selectSlide(slides[Math.min(activeIndex, slides.length - 1)].id)
   }
 
   const patchSlide = (patch: Partial<Slide>) => {
@@ -376,22 +423,25 @@ export default function App() {
   }), [deck])
 
   useEffect(() => {
+    const request = new AbortController()
     const t = setTimeout(async () => {
       try {
         const r = await fetch('/api/render/preview', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: request.signal,
         })
         if (!r.ok) throw new Error(await r.text())
         const data = await r.json() as { html: string }
-        const idx = Math.max(0, deck.slides.findIndex(s => s.id === activeId))
+        if (request.signal.aborted) return
         // Keep the full document (its <style> lives in <head>) and hide the
         // other slides instead of cutting out a bare <section>.
-        const css = `<style>section.s{display:none}section.s:nth-of-type(${idx + 1}){display:block}</style>`
+        const css = `<style>section.s{display:none}section.s:nth-of-type(${activeIndex + 1}){display:block}</style>`
         setHtml(data.html.replace('</head>', `${css}</head>`))
-      } catch (e) { setMsg(`Превью: ${(e as Error).message}`) }
+      } catch (e) {
+        if (!request.signal.aborted) setMsg(`Превью: ${(e as Error).message}`)
+      }
     }, 350)
-    return () => clearTimeout(t)
-  }, [payload, activeId])
+    return () => { clearTimeout(t); request.abort() }
+  }, [payload, activeIndex])
 
   const refreshAssets = () => {
     fetch('/api/assets').then(r => r.json()).then(d => setAssets(d.items || [])).catch(() => {})
@@ -490,14 +540,20 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return
+      if (e.defaultPrevented || t.closest('input, textarea, select, [contenteditable=true]')) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() }
+      if (selected && !e.ctrlKey && !e.metaKey && !e.altKey && Object.prototype.hasOwnProperty.call(ARROW_STEP, e.key)) {
+        const [dx, dy] = ARROW_STEP[e.key]
+        const step = e.shiftKey ? 10 : 1
+        e.preventDefault()
+        patchEl(selected.id, { x: selected.x + dx * step, y: selected.y + dy * step })
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSelected() }
       if (e.key === 'Escape') { setTool('select'); setSelectedId(null); setArrowPts([]); setCursor(null) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [deck, selectedId])
+  }, [deck, activeId, selectedId, past, future])
 
   const onStageClick = (e: React.MouseEvent) => {
     if (!stageRef.current) return
@@ -786,31 +842,57 @@ export default function App() {
           <section className="slide-panel" aria-label="Слайды">
             <div className="slide-panel-header">
               <h2 className="panel-label">Слайды <span>{deck.slides.length}</span></h2>
-              <div className="slide-actions" role="group" aria-label="Действия с элементом">
-                <button className="icon-btn" onClick={duplicateSelected} disabled={!selected} title="Дублировать элемент" aria-label="Дублировать элемент"><Layers2 /></button>
-                <button className="icon-btn" onClick={removeSelected} disabled={!selected} title="Удалить элемент" aria-label="Удалить элемент"><Trash2 /></button>
+              <div className="slide-actions" role="group" aria-label="Действия со слайдом">
+                <button className="icon-btn" onClick={() => moveSlide(-1)} disabled={activeIndex === 0} title="Сдвинуть слайд влево" aria-label="Сдвинуть слайд влево"><ArrowLeft /></button>
+                <button className="icon-btn" onClick={() => moveSlide(1)} disabled={activeIndex === deck.slides.length - 1} title="Сдвинуть слайд вправо" aria-label="Сдвинуть слайд вправо"><ArrowRight /></button>
+                <button className="icon-btn" onClick={duplicateSlide} title="Дублировать слайд" aria-label="Дублировать слайд"><Copy /></button>
+                <button className="icon-btn" onClick={removeSlide} disabled={deck.slides.length < 2} title="Удалить слайд" aria-label="Удалить слайд"><Trash2 /></button>
               </div>
             </div>
             <div className="slides">
               {deck.slides.map((s, i) => (
-                <button key={s.id} className="slide-tab" aria-current={s.id === activeId ? 'true' : undefined}
-                  onClick={() => { setActiveId(s.id); setSelectedId(null) }}>
+                <button key={s.id} className="slide-tab" aria-current={s.id === active.id ? 'true' : undefined}
+                  onClick={() => selectSlide(s.id)}>
                   <span className="slide-number">{String(i + 1).padStart(2, '0')}</span>
                   <span className="slide-title">{s.title || 'Без названия'}</span>
                 </button>
               ))}
-              <button className="slide-tab add-slide" onClick={() => {
-                const s = newSlide(deck.slides.length + 1)
-                commit({ ...deck, slides: [...deck.slides, s] })
-                setActiveId(s.id)
-                setSelectedId(null)
-              }}><Plus /> Новый слайд</button>
+              <button className="slide-tab add-slide" onClick={() => insertSlide(newSlide(deck.slides.length + 1), deck.slides.length)}><Plus /> Новый слайд</button>
             </div>
           </section>
         </main>
 
         <aside className="inspector" aria-label="Свойства">
           <div className="inspector-header"><h2 className="panel-label">Свойства</h2></div>
+          <details className="layers" open>
+            <summary><Layers2 /> Слои <span>{active.elements.length}</span><ChevronDown className="layer-chevron" /></summary>
+            {active.elements.length ? (
+              <ol className="layer-list">
+                {[...active.elements].reverse().map(el => {
+                  const type = ELEMENT_LABELS[el.type]
+                  const name = el.type === 'IMG' ? el.text.split('/').pop()
+                    : el.type === 'ARC' || el.type === 'ARROWS' ? '' : el.text.trim()
+                  return (
+                    <li key={el.id}>
+                      <button className="layer-row" aria-pressed={selectedId === el.id}
+                        onClick={() => { setTool('select'); setSelectedId(el.id); setArrowPts([]); setCursor(null) }}>
+                        <span className="layer-name">{name || type}</span>
+                        {name && <span className="layer-type">{type}</span>}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ol>
+            ) : <p className="note layer-empty">На слайде пока нет элементов</p>}
+            {selected && (
+              <div className="layer-actions slide-actions" role="group" aria-label="Действия со слоем">
+                <button className="icon-btn" onClick={() => moveElLayer(selected.id, 'up')} disabled={selectedIndex === active.elements.length - 1} title="Поднять слой" aria-label="Поднять слой"><ArrowUp /></button>
+                <button className="icon-btn" onClick={() => moveElLayer(selected.id, 'down')} disabled={selectedIndex === 0} title="Опустить слой" aria-label="Опустить слой"><ArrowDown /></button>
+                <button className="icon-btn" onClick={duplicateSelected} title="Дублировать элемент" aria-label="Дублировать элемент"><Copy /></button>
+                <button className="icon-btn" onClick={removeSelected} title="Удалить элемент" aria-label="Удалить элемент"><Trash2 /></button>
+              </div>
+            )}
+          </details>
           {selected ? (
             <div className="section">
               <h3>Элемент · {selected.type}</h3>
