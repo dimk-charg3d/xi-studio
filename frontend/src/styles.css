@@ -108,15 +108,15 @@ svg { flex-shrink: 0; }
 .stage-caption h1 { margin: 0; font-size: 17px; font-weight: 700; }
 .stage-size { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .stage-wrap {
-  display: grid;
   flex: 1;
   min-height: 0;
-  place-items: center;
   position: relative;
   overflow: hidden;
+  touch-action: none;
+  user-select: none;
   background: radial-gradient(circle, #3c443c 1px, transparent 1px) center / 18px 18px, var(--bg);
 }
-.stage { position: relative; background: #07080d; box-shadow: 0 0 0 1px #525a50, 0 14px 36px #0009; }
+.stage { position: absolute; background: #07080d; box-shadow: 0 0 0 1px #525a50, 0 14px 36px #0009; }
 .slide-iframe{position:absolute;left:0;top:0;width:1920px;height:1080px;border:0;transform-origin:top left;pointer-events:none}
 .arrow-preview{position:absolute;left:0;top:0;transform-origin:top left;pointer-events:none;z-index:150}
 .el-box{position:absolute;border:1px dashed rgba(139,156,255,.42);cursor:move}
@@ -249,3 +249,45 @@ svg { flex-shrink: 0; }
 .layer-type { flex: none; font-size: 10px; color: var(--muted); }
 .layer-actions { justify-content: flex-end; margin-top: 6px; }
 .layer-empty { margin: 4px; }
+
+.stage-wrap.pan-ready, .stage-wrap.pan-ready * { cursor: grab; }
+.stage-wrap.panning, .stage-wrap.panning * { cursor: grabbing; }
+.canvas-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.canvas-actions .icon-btn, .layer-item .icon-btn { width: 30px; min-height: 30px; }
+.canvas-actions .stage-size { min-width: 4ch; text-align: right; }
+.canvas-actions .icon-btn[aria-pressed=true], .layer-item .icon-btn[aria-pressed=true] {
+  border-color: #8ca665;
+  background: var(--active);
+  color: var(--accent);
+}
+.draw-hint { flex-basis: 100%; }
+.snap-guide { position: absolute; z-index: 200; pointer-events: none; background: #d3ed97; }
+.snap-guide.vertical { top: 0; bottom: 0; width: 1px; }
+.snap-guide.horizontal { left: 0; right: 0; height: 1px; }
+.layer-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px; }
+
+.template-dialog {
+  width: min(520px, calc(100vw - 28px));
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--panel);
+}
+.template-dialog::backdrop { background: #000a; }
+.template-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+.template-heading h2 { margin: 0; font-size: 16px; }
+.template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.template-option { display: grid; gap: 6px; align-content: start; text-align: left; }
+.template-preview { position: relative; display: block; aspect-ratio: 16 / 9; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; }
+.template-preview i { display: none; position: absolute; height: 6%; border-radius: 2px; background: var(--muted); }
+.template-cover i:nth-child(1), .template-compare i:nth-child(1), .template-metrics i:nth-child(1), .template-image i:nth-child(1) { display: block; background: var(--accent); left: 10%; top: 27%; width: 22%; }
+.template-cover i:nth-child(2) { display: block; left: 10%; top: 43%; width: 68%; height: 13%; }
+.template-cover i:nth-child(3) { display: block; left: 10%; top: 65%; width: 45%; }
+.template-compare i:nth-child(2), .template-metrics i:nth-child(2), .template-image i:nth-child(2) { display: block; left: 10%; top: 46%; width: 28%; }
+.template-compare i:nth-child(3), .template-metrics i:nth-child(3) { display: block; left: 53%; top: 27%; width: 22%; background: var(--accent); }
+.template-compare i:nth-child(4), .template-metrics i:nth-child(4) { display: block; left: 53%; top: 46%; width: 28%; }
+.template-metrics i:nth-child(3), .template-metrics i:nth-child(4) { left: 39%; width: 17%; }
+.template-metrics i:nth-child(5) { display: block; left: 68%; top: 27%; width: 17%; background: var(--accent); }
+.template-metrics i:nth-child(6) { display: block; left: 68%; top: 46%; width: 17%; }
+.template-image i:nth-child(3) { display: block; left: 53%; top: 24%; width: 36%; height: 57%; background: var(--active); border: 1px solid var(--accent); }

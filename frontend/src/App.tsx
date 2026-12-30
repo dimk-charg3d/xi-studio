@@ -1,13 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { alignOffsets, distributeOffsets, enclosingBounds, SLIDE_BOUNDS, SLIDE_SIZE, snapMovement } from './layout'
+import type { Axis, Bounds, Guides, Point } from './layout'
+import { useCanvasView } from './useCanvasView'
+import { slidePreviewDocument } from './slidePreview'
 
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, Copy, Download, Hash, Image,
-  Layers2, MousePointer2, Plus, Redo2, Save, Spline, Square, Trash2, Type, Undo2,
+  Eye, EyeOff, Hand, Layers2, Lock, Magnet, Minus, MousePointer2, Plus, Redo2, Save, Spline,
+  Square, Trash2, Type, Undo2, Unlock,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 type Tool = 'select' | 'P' | 'T' | 'IMG' | 'ARROWS' | 'ARC' | 'N'
-type El = { id: string; type: Exclude<Tool, 'select'>; text: string; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; flipX?: boolean; flipY?: boolean; rot?: number; curve?: number; dash?: string; arrowEnd?: boolean; radius?: number; strike?: boolean; strikeColor?: string; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
+type El = { id: string; type: Exclude<Tool, 'select'>; text: string; hidden?: boolean; locked?: boolean; x: number; y: number; size: number; style: string; w: number; h: number; opacity?: number; flipX?: boolean; flipY?: boolean; rot?: number; curve?: number; dash?: string; arrowEnd?: boolean; radius?: number; strike?: boolean; strikeColor?: string; color: string; outline: boolean; stroke: number; frame: boolean; frameColor: string; frameNoFill: boolean; frameFill: string; frameFillAlpha: number }
 type Bg = { enabled: boolean; kind: string; intensity: number; opacity: number; seed: number; color: 'accent' | 'fg'; cell: number }
 type Slide = { id: string; title: string; sub: string; theme: 'night' | 'paper'; sec: string; fan: boolean; gb?: string; elements: El[]; bg: Bg }
 type Deck = { title: string; settings: Record<string, string>; slides: Slide[] }
@@ -36,6 +41,55 @@ function newSlide(n: number): Slide {
     id: uid(), title: `Слайд ${n}`, sub: 'подзаголовок', theme: n % 2 ? 'night' : 'paper',
     sec: '', fan: false, bg: bg0(),
     elements: [newEl('P', 140, 200), newEl('T', 140, 320)],
+  }
+}
+
+const SLIDE_TEMPLATES = [
+  ['blank', 'Пустой'],
+  ['cover', 'Обложка'],
+  ['compare', 'Сравнение'],
+  ['metrics', 'Метрики'],
+  ['image', 'Текст и изображение'],
+] as const
+type SlideTemplate = typeof SLIDE_TEMPLATES[number][0]
+
+function templateSlide(n: number, template: SlideTemplate): Slide {
+  const slide: Slide = { ...newSlide(n), theme: 'night', sub: '', elements: [] }
+  const text = (value: string, x: number, y: number, size = 40): El => ({
+    ...newEl('T', x, y), text: value, size,
+  })
+  const tag = (value: string, x: number, y: number): El => ({
+    ...newEl('P', x, y), text: value,
+  })
+  switch (template) {
+    case 'blank': return slide
+    case 'cover':
+      return {
+        ...slide, title: 'Обложка',
+        elements: [tag('Питч-презентация', 140, 320), text('Название проекта', 140, 420, 108),
+          text('Одна строка о том, что вы создаёте', 140, 600, 42)],
+      }
+    case 'compare':
+      return {
+        ...slide, title: 'Сравнение',
+        elements: [tag('Вариант А', 140, 270), tag('Вариант Б', 1010, 270),
+          text('Преимущества', 140, 390, 58), text('Преимущества', 1010, 390, 58),
+          text('Ключевое отличие', 140, 530), text('Ключевое отличие', 1010, 530)],
+      }
+    case 'metrics':
+      return {
+        ...slide, title: 'Метрики',
+        elements: [140, 730, 1320].flatMap((x, i) => [
+          tag(`Показатель ${i + 1}`, x, 350), text('—', x, 450, 104), text('Единица измерения', x, 630, 34),
+        ]),
+      }
+    case 'image':
+      return {
+        ...slide, title: 'Текст и изображение',
+        elements: [tag('Контекст', 140, 280), text('Главная мысль', 140, 400, 64),
+          text('Добавьте короткое пояснение', 140, 550, 34),
+          { ...newEl('IMG', 1010, 250), w: 730, h: 540 }],
+      }
   }
 }
 
@@ -136,8 +190,11 @@ function elToDsl(e: El): string {
   return `{N(${e.x}, ${e.y}, ${q(e.text)}, col=${q(e.color || '#8B9CFF')})}`
 }
 
-function bodyOf(s: Slide): string {
-  const base = s.elements.map(elToDsl).join('\n')
+function bodyOf(s: Slide, includeHidden = false): string {
+  const base = s.elements.flatMap(el => {
+    if (!el.hidden) return [elToDsl(el)]
+    return includeHidden ? [`<div hidden>${elToDsl(el)}</div>`] : []
+  }).join('\n')
   const gbText = (s.gb || '').trim()
   if (!gbText) return base
   return (base ? base + '\n' : '') + `{GB(${q(gbText)})}`
@@ -222,6 +279,43 @@ function elBox(e: El) {
   return { w: Math.max(90, e.text.length * e.size * 0.62), h: Math.max(28, e.size * 1.35) }
 }
 
+function elementBounds(el: El): Bounds {
+  if (el.type === 'ARROWS') {
+    return enclosingBounds(parseBranches(el.text).flat().map(pt => ({
+      x: el.x + pt.x, y: el.y + pt.y, w: 0, h: 0,
+    })))
+  }
+  if (el.type === 'ARC') {
+    const { cx, cy, x2, y2 } = arcGeom(el.x, el.y, el.w, el.h, el.curve ?? -120)
+    const range = (start: number, control: number, end: number) => {
+      const t = (start - control) / (start - 2 * control + end)
+      const peak = t > 0 && t < 1 ? (1 - t) ** 2 * start + 2 * (1 - t) * t * control + t ** 2 * end : start
+      return [Math.min(start, end, peak), Math.max(start, end, peak)]
+    }
+    const [x, right] = range(el.x, cx, x2)
+    const [y, bottom] = range(el.y, cy, y2)
+    return { x, y, w: right - x, h: bottom - y }
+  }
+  const { w, h } = elBox(el)
+  if (el.type === 'IMG' && el.rot) {
+    const radians = el.rot * Math.PI / 180
+    const width = Math.abs(Math.cos(radians) * w) + Math.abs(Math.sin(radians) * h)
+    const height = Math.abs(Math.sin(radians) * w) + Math.abs(Math.cos(radians) * h)
+    return { x: el.x + (w - width) / 2, y: el.y + (h - height) / 2, w: width, h: height }
+  }
+  return { x: el.x, y: el.y, w, h }
+}
+
+type DragKind = 'move' | 'vertex' | 'resize' | 'arc'
+type DragPreview = Pt & {
+  id: string; kind: DragKind; w?: number; h?: number; size?: number; curve?: number; branches?: Pt[][]
+  offset?: Point; guides?: Guides
+}
+type DragState = {
+  source: El; pointerId: number; pointer: Point; moved: boolean; kind: DragKind; index: number
+  branchIdx: number; branches: Pt[][]; group: El[]; bounds: Bounds; targets: Bounds[]
+}
+
 const TEXTURES: [string, string][] = [
   ['none', 'НЕТ'], ['noise', 'ШУМ'], ['halftone', 'ПОЛУТОН'],
   ['waves', 'ВОЛНЫ'], ['orbit', 'ОРБИТЫ'], ['wash', 'ЗАЛИВКА'],
@@ -255,7 +349,7 @@ const PALETTE: [string, string, string][] = [
 ]
 
 const TOOL_HINT: Record<Tool, string> = {
-  select: 'Клик по элементу — выбрать. Перетащить — двигать. Двойной клик — редактировать текст справа.',
+  select: 'Shift + клик добавляет элемент к выделению. Alt временно отключает привязку.',
   P: 'Клик по слайду поставит плашку. Текст и стиль — в панели справа.',
   T: 'Клик по слайду поставит крупный текст.',
   IMG: 'Клик по слайду поставит картинку. Путь — в панели справа.',
@@ -269,12 +363,16 @@ export default function App() {
   const [past, setPast] = useState<Deck[]>([])
   const [future, setFuture] = useState<Deck[]>([])
   const [activeId, setActiveId] = useState(() => deck.slides[0]?.id || '')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [tool, setTool] = useState<Tool>('select')
   const [arrowPts, setArrowPts] = useState<Pt[]>([])
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
-  const [html, setHtml] = useState('')
-  const [scale, setScale] = useState(0.5)
+  const [preview, setPreview] = useState<{ html: string; token: string; slideId: string; elements: El[] } | null>(null)
+  const [measured, setMeasured] = useState<Map<El, Bounds>>(() => new Map())
+  const dragRef = useRef<DragState | null>(null)
+  const view = useCanvasView(dragRef)
+  const { scale } = view
+  const [snap, setSnap] = useState(true)
   const [serverId, setServerId] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
   const [assets, setAssets] = useState<AssetItem[]>([])
@@ -282,16 +380,18 @@ export default function App() {
   const [artFilter, setArtFilter] = useState('two_tone_stipple')
   const [artBusy, setArtBusy] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
-  const wrapRef = useRef<HTMLDivElement>(null)
-  type Prov = { id: string; x: number; y: number; w?: number; h?: number; size?: number; curve?: number; kind?: 'move' | 'vertex' | 'resize' | 'arc'; branches?: Pt[][] }
-  const dragRef = useRef<{ id: string; type: El['type']; sx: number; sy: number; x: number; y: number; w: number; h: number; size: number; curve: number; moved: boolean; kind: 'move' | 'vertex' | 'resize' | 'arc'; branchIdx: number; index: number; branches: Pt[][] } | null>(null)
-  const provRef = useRef<Prov | null>(null)
-  const [prov, setProv] = useState<Prov | null>(null)
+  const frameRef = useRef<HTMLIFrameElement>(null)
+  const templateRef = useRef<HTMLDialogElement>(null)
+  const provRef = useRef<DragPreview | null>(null)
+  const [prov, setProv] = useState<DragPreview | null>(null)
 
   const active = deck.slides.find(s => s.id === activeId) || deck.slides[0]
   const activeIndex = deck.slides.indexOf(active)
-  const selected = active?.elements.find(e => e.id === selectedId) || null
+  const selection = active.elements.filter(el => selectedIds.includes(el.id) && !el.hidden && !el.locked)
+  const selected = selection.length === 1 ? selection[0] : null
   const selectedIndex = selected ? active.elements.indexOf(selected) : -1
+
+  const boundsOf = (el: El) => measured.get(el) ?? elementBounds(el)
 
   const commit = (next: Deck) => {
     setPast(p => [...p.slice(-49), deck])
@@ -313,7 +413,7 @@ export default function App() {
 
   const selectSlide = (id: string) => {
     setActiveId(id)
-    setSelectedId(null)
+    setSelectedIds([])
     setArrowPts([])
     setCursor(null)
   }
@@ -390,21 +490,45 @@ export default function App() {
     const base = newEl(type, x, y)
     const el = base
     commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, elements: [...s.elements, el] } : s) })
-    setSelectedId(el.id)
+    setSelectedIds([el.id])
     setTool('select')
   }
-  const removeSelected = () => {
-    if (!active || !selectedId) return
-    commit({ ...deck, slides: deck.slides.map(s => s.id === active.id
-      ? { ...s, elements: s.elements.filter(e => e.id !== selectedId) } : s) })
-    setSelectedId(null)
+  const selectElement = (id: string, extend: boolean) => {
+    setSelectedIds(ids => extend ? ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id] : [id])
   }
+
+  const updateLayers = (el: El, field: 'hidden' | 'locked') => {
+    patchEl(el.id, { [field]: !el[field] })
+    setSelectedIds(ids => ids.filter(id => id !== el.id))
+  }
+
+  const removeSelected = () => {
+    if (!selection.length) return
+    patchSlide({ elements: active.elements.filter(el => !selection.includes(el)) })
+    setSelectedIds([])
+  }
+
   const duplicateSelected = () => {
-    if (!active || !selected) return
-    const copy = { ...selected, id: uid(), x: selected.x + 30, y: selected.y + 30 }
-    commit({ ...deck, slides: deck.slides.map(s => s.id === active.id
-      ? { ...s, elements: [...s.elements, copy] } : s) })
-    setSelectedId(copy.id)
+    if (!selection.length) return
+    const copies = selection.map(el => ({ ...el, id: uid(), x: el.x + 30, y: el.y + 30 }))
+    patchSlide({ elements: [...active.elements, ...copies] })
+    setSelectedIds(copies.map(el => el.id))
+  }
+
+  const moveElements = (elements: El[], offsets: Point[]) => {
+    const changes = new Map(elements.map((el, index) => [el.id, offsets[index]]))
+    if (offsets.every(offset => offset.x === 0 && offset.y === 0)) return
+    patchSlide({ elements: active.elements.map(el => {
+      const offset = changes.get(el.id)
+      return offset ? { ...el, x: el.x + offset.x, y: el.y + offset.y } : el
+    }) })
+  }
+
+  const arrangeSelection = (axis: Axis, anchor: 0 | 1 | 2 | 'gap') => {
+    if (selection.length < (anchor === 'gap' ? 3 : 2)) return
+    const bounds = selection.map(boundsOf)
+    const offsets = anchor === 'gap' ? distributeOffsets(bounds, axis) : alignOffsets(bounds, axis, anchor)
+    moveElements(selection, offsets.map(value => ({ x: 0, y: 0, [axis]: value })))
   }
 
   // localStorage autosave
@@ -426,22 +550,44 @@ export default function App() {
     const request = new AbortController()
     const t = setTimeout(async () => {
       try {
-        const r = await fetch('/api/render/preview', {
+        const r = await fetch('/api/render/preview?annotate=1', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: request.signal,
         })
         if (!r.ok) throw new Error(await r.text())
         const data = await r.json() as { html: string }
         if (request.signal.aborted) return
-        // Keep the full document (its <style> lives in <head>) and hide the
-        // other slides instead of cutting out a bare <section>.
-        const css = `<style>section.s{display:none}section.s:nth-of-type(${activeIndex + 1}){display:block}</style>`
-        setHtml(data.html.replace('</head>', `${css}</head>`))
+        const token = uid()
+        setPreview({
+          html: slidePreviewDocument(data.html, activeIndex, token),
+          token,
+          slideId: active.id,
+          elements: active.elements.filter(el => !el.hidden),
+        })
       } catch (e) {
         if (!request.signal.aborted) setMsg(`Превью: ${(e as Error).message}`)
       }
     }, 350)
     return () => { clearTimeout(t); request.abort() }
-  }, [payload, activeIndex])
+  }, [payload, active, activeIndex])
+
+  useLayoutEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (!preview || event.source !== frameRef.current?.contentWindow || event.origin !== 'null') return
+      const { kind, token, bounds } = event.data ?? {}
+      if (kind !== 'xi-slide-bounds' || token !== preview.token || !Array.isArray(bounds)) return
+      const next = new Map<El, Bounds>()
+      for (const rect of bounds.slice(0, preview.elements.length)) {
+        if (!rect || !Number.isInteger(rect.i)) continue
+        const el = preview.elements[rect.i]
+        if (!el || el.type === 'ARROWS' || el.type === 'ARC') continue
+        const { x, y, w, h } = rect
+        if ([x, y, w, h].every(Number.isFinite) && w > 0 && h > 0) next.set(el, { x, y, w, h })
+      }
+      setMeasured(next)
+    }
+    window.addEventListener('message', receive)
+    return () => window.removeEventListener('message', receive)
+  }, [preview])
 
   const refreshAssets = () => {
     fetch('/api/assets').then(r => r.json()).then(d => setAssets(d.items || [])).catch(() => {})
@@ -449,122 +595,154 @@ export default function App() {
   useEffect(() => { refreshAssets() }, [])
 
   useEffect(() => {
-    const el = wrapRef.current
-    if (!el) return
-    const upd = () => setScale(Math.max(0, Math.min((el.clientWidth - 40) / 1920, (el.clientHeight - 40) / 1080)))
-    upd()
-    const ro = new ResizeObserver(upd)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-
-  useEffect(() => {
-    const move = (e: PointerEvent) => {
+    const translatePreview = (group: El[], offset: Point) => {
+      if (!preview || preview.slideId !== active.id) return
+      const ids = new Set(group.map(el => el.id))
+      const indices = preview.elements.flatMap((el, i) => ids.has(el.id) ? [i] : [])
+      frameRef.current?.contentWindow?.postMessage({
+        kind: 'xi-slide-translate', token: preview.token, indices, offset,
+      }, '*')
+    }
+    let lastPointer: PointerEvent | null = null
+    const move = (e: PointerEvent, bypass = e.altKey) => {
       const d = dragRef.current
-      if (!d) return
-      const dx = (e.clientX - d.sx) / scale
-      const dy = (e.clientY - d.sy) / scale
-      if (Math.abs(e.clientX - d.sx) > 2 || Math.abs(e.clientY - d.sy) > 2) d.moved = true
-      const SNAP = 12
+      if (!d || e.pointerId !== d.pointerId) return
+      lastPointer = e
+      const { id, x, y, w, h, size } = d.source
+      const curve = d.source.curve ?? -120
+      const dx = (e.clientX - d.pointer.x) / scale
+      const dy = (e.clientY - d.pointer.y) / scale
+      if (Math.hypot(e.clientX - d.pointer.x, e.clientY - d.pointer.y) > 2) d.moved = true
+      if (!d.moved) return
+      const vertexSnap = bypass ? 0 : 12
+      const preview: DragPreview = { id, x, y, kind: d.kind }
       if (d.kind === 'vertex') {
-        const branch = d.branches[d.branchIdx] || []
-        const cur = branch[d.index]
+        const branch = d.branches[d.branchIdx]
+        const cur = branch?.[d.index]
         if (!cur) return
-        let rx = Math.round(cur.x + dx)
-        let ry = Math.round(cur.y + dy)
-        const prev = branch[d.index - 1]
-        const next = branch[d.index + 1]
-        if (prev && Math.abs(rx - prev.x) <= SNAP) rx = prev.x
-        else if (next && Math.abs(rx - next.x) <= SNAP) rx = next.x
-        if (prev && Math.abs(ry - prev.y) <= SNAP) ry = prev.y
-        else if (next && Math.abs(ry - next.y) <= SNAP) ry = next.y
-        const nextBranches = d.branches.map((br, bi) =>
-          bi === d.branchIdx ? br.map((pt, pi) => (pi === d.index ? { x: rx, y: ry } : pt)) : br
-        )
-        provRef.current = { id: d.id, x: d.x, y: d.y, kind: 'vertex', branches: nextBranches }
+        const adjacent = [branch[d.index - 1], branch[d.index + 1]].filter(Boolean)
+        const rx = Math.round(cur.x + dx), ry = Math.round(cur.y + dy)
+        const point = {
+          x: adjacent.find(pt => Math.abs(rx - pt.x) <= vertexSnap)?.x ?? rx,
+          y: adjacent.find(pt => Math.abs(ry - pt.y) <= vertexSnap)?.y ?? ry,
+        }
+        preview.branches = d.branches.map((br, bi) =>
+          bi === d.branchIdx ? br.map((pt, pi) => pi === d.index ? point : pt) : br)
       } else if (d.kind === 'arc') {
+        preview.curve = curve
+        preview.w = w
+        preview.h = h
         if (d.index === 0) {
-          const ex = d.x + d.w, ey = d.y + d.h
-          let nx = Math.round(d.x + dx), ny = Math.round(d.y + dy)
-          if (Math.abs(nx - ex) <= SNAP) nx = ex
-          if (Math.abs(ny - ey) <= SNAP) ny = ey
-          const nw = ex - nx, nh = ey - ny
-          provRef.current = { id: d.id, x: nx, y: ny, w: nw, h: nh, curve: d.curve, kind: 'arc' }
+          const nx = Math.round(x + dx), ny = Math.round(y + dy)
+          preview.x = Math.abs(nx - x - w) <= vertexSnap ? x + w : nx
+          preview.y = Math.abs(ny - y - h) <= vertexSnap ? y + h : ny
+          preview.w = x + w - preview.x
+          preview.h = y + h - preview.y
         } else if (d.index === 2) {
-          let nw = Math.round(d.w + dx), nh = Math.round(d.h + dy)
-          if (Math.abs(nw) <= SNAP) nw = 0
-          if (Math.abs(nh) <= SNAP) nh = 0
-          provRef.current = { id: d.id, x: d.x, y: d.y, w: nw, h: nh, curve: d.curve, kind: 'arc' }
+          const nw = Math.round(w + dx), nh = Math.round(h + dy)
+          preview.w = Math.abs(nw) <= vertexSnap ? 0 : nw
+          preview.h = Math.abs(nh) <= vertexSnap ? 0 : nh
         } else {
-          const g = arcGeom(d.x, d.y, d.w, d.h, d.curve)
-          const px = g.vx + dx, py = g.vy + dy
-          const newCurve = Math.round(((px - g.mx) * g.nx + (py - g.my) * g.ny) * 2)
-          provRef.current = { id: d.id, x: d.x, y: d.y, w: d.w, h: d.h, curve: newCurve, kind: 'arc' }
+          const { vx, vy, mx, my, nx, ny } = arcGeom(x, y, w, h, curve)
+          preview.curve = Math.round(((vx + dx - mx) * nx + (vy + dy - my) * ny) * 2)
         }
       } else if (d.kind === 'resize') {
-        const nw = Math.max(24, Math.round(d.w + dx))
-        const ratio = d.h / Math.max(1, d.w)
-        const nh = e.shiftKey ? Math.max(24, Math.round(d.h + dy)) : Math.max(24, Math.round(nw * ratio))
-        const ns = Math.max(12, Math.round(d.size * (nw / Math.max(1, d.w))))
-        provRef.current = { id: d.id, x: d.x, y: d.y, w: nw, h: nh, size: ns, kind: 'resize' }
+        const box = d.source.type === 'IMG' ? elBox(d.source) : d.bounds
+        preview.w = Math.max(24, Math.round(box.w + dx))
+        const ratio = box.h / Math.max(1, box.w)
+        preview.h = e.shiftKey ? Math.max(24, Math.round(box.h + dy)) : Math.max(24, Math.round(preview.w * ratio))
+        preview.size = Math.max(12, Math.round(size * (preview.w / Math.max(1, box.w))))
       } else {
-        provRef.current = {
-          id: d.id,
-          x: Math.round(d.x + dx),
-          y: Math.round(d.y + dy),
-          kind: 'move',
-        }
+        const delta = { x: Math.round(dx), y: Math.round(dy) }
+        const result = snap && !bypass ? snapMovement(d.bounds, d.targets, delta, 7 / scale) : { offset: delta, guides: {} }
+        preview.offset = result.offset
+        preview.guides = result.guides
+        translatePreview(d.group, result.offset)
+        preview.x += result.offset.x
+        preview.y += result.offset.y
       }
-      setProv(provRef.current)
+      provRef.current = preview
+      setProv(preview)
     }
-    const up = () => {
-      const d = dragRef.current
-      if (!d) return
-      const p = provRef.current
+
+    const clear = (keepTranslation = false) => {
+      if (!keepTranslation && dragRef.current) translatePreview([], { x: 0, y: 0 })
       dragRef.current = null
       provRef.current = null
       setProv(null)
-      if (!d.moved || !p) return
-      if (d.kind === 'vertex' && p.branches) patchEl(d.id, { text: branchesToText(p.branches) })
-      else if (d.kind === 'arc' && p.w != null && p.h != null) patchEl(d.id, { x: p.x, y: p.y, w: p.w, h: p.h, curve: p.curve ?? d.curve })
-      else if (d.kind === 'resize') {
-        if (d.type === 'IMG' && p.w != null && p.h != null) patchEl(d.id, { w: p.w, h: p.h })
-        else if (p.size != null) patchEl(d.id, { size: p.size })
-      } else patchEl(d.id, { x: p.x, y: p.y })
     }
-    window.addEventListener('pointermove', move)
+    const up = (e: PointerEvent) => {
+      const d = dragRef.current
+      if (!d || d.pointerId !== e.pointerId) return
+      move(e)
+      const p = provRef.current
+      clear(!!p?.offset && d.moved)
+      if (!d.moved || !p) {
+        if (d.kind === 'move') setSelectedIds([d.source.id])
+        return
+      }
+      const { id, type } = d.source
+      const offset = p.offset
+      if (offset) moveElements(d.group, d.group.map(() => offset))
+      else if (p.kind === 'vertex' && p.branches) patchEl(id, { text: branchesToText(p.branches) })
+      else if (p.kind === 'arc') patchEl(id, { x: p.x, y: p.y, w: p.w, h: p.h, curve: p.curve })
+      else if (type === 'IMG') patchEl(id, { w: p.w, h: p.h })
+      else if (p.size != null) patchEl(id, { size: p.size })
+    }
+    const onMove = (e: PointerEvent) => move(e)
+    const cancel = (e: PointerEvent) => {
+      if (e.pointerId === dragRef.current?.pointerId) clear()
+    }
+    const key = (e: KeyboardEvent) => {
+      if (!dragRef.current) return
+      if (e.key === 'Escape') clear()
+      if (e.key === 'Alt' && lastPointer) move(lastPointer, e.type === 'keydown')
+    }
+    window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', up)
-    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
-  }, [scale, deck, activeId])
+    window.addEventListener('pointercancel', cancel)
+    window.addEventListener('keydown', key)
+    window.addEventListener('keyup', key)
+    const blur = () => clear()
+    window.addEventListener('blur', blur)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('keyup', key)
+      window.removeEventListener('blur', blur)
+    }
+  }, [scale, deck, activeId, snap, preview])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (e.defaultPrevented || t.closest('input, textarea, select, [contenteditable=true]')) return
+      if (e.defaultPrevented || dragRef.current || templateRef.current?.open ||
+        t.closest('input, textarea, select, [contenteditable=true]')) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() }
-      if (selected && !e.ctrlKey && !e.metaKey && !e.altKey && Object.prototype.hasOwnProperty.call(ARROW_STEP, e.key)) {
+      if (selection.length && !e.ctrlKey && !e.metaKey && !e.altKey && Object.prototype.hasOwnProperty.call(ARROW_STEP, e.key)) {
         const [dx, dy] = ARROW_STEP[e.key]
         const step = e.shiftKey ? 10 : 1
         e.preventDefault()
-        patchEl(selected.id, { x: selected.x + dx * step, y: selected.y + dy * step })
+        moveElements(selection, selection.map(() => ({ x: dx * step, y: dy * step })))
       }
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSelected() }
-      if (e.key === 'Escape') { setTool('select'); setSelectedId(null); setArrowPts([]); setCursor(null) }
+      if (e.key === 'Escape') { setTool('select'); setSelectedIds([]); setArrowPts([]); setCursor(null) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [deck, activeId, selectedId, past, future])
+  }, [deck, activeId, selectedIds, past, future])
 
   const onStageClick = (e: React.MouseEvent) => {
     if (!stageRef.current) return
-    if (tool === 'select') { setSelectedId(null); return }
+    if (tool === 'select') { setSelectedIds([]); return }
     const r = stageRef.current.getBoundingClientRect()
     const x = Math.round((e.clientX - r.left) / scale)
     const y = Math.round((e.clientY - r.top) / scale)
     if (tool === 'ARROWS' || tool === 'ARC') {
       if (!arrowPts.length) {
         setArrowPts([{ x, y }])
-        setMsg(tool === 'ARC' ? `Дуга: старт (${x}, ${y}) — кликни конечную точку` : `Шина: старт (${x}, ${y}) — Shift+клик для доп. точки, обычный клик завершает`)
         return
       }
       if (tool === 'ARROWS' && e.shiftKey) {
@@ -573,7 +751,6 @@ export default function App() {
         const ny = Math.abs(y - prev.y) <= 8 ? prev.y : y
         const nextPts = [...arrowPts, { x: nx, y: ny }]
         setArrowPts(nextPts)
-        setMsg(`Шина: ${nextPts.length} точек — Shift+клик ещё, обычный клик завершает`)
         return
       }
       const s0 = arrowPts[0]
@@ -596,7 +773,7 @@ export default function App() {
       }
       if (active) {
         commit({ ...deck, slides: deck.slides.map(s => s.id === active.id ? { ...s, elements: [...s.elements, el] } : s) })
-        setSelectedId(el.id)
+        setSelectedIds([el.id])
       }
       setArrowPts([]); setCursor(null); setTool('select')
       return
@@ -604,7 +781,7 @@ export default function App() {
     addEl(tool, x, y)
   }
   const insertArrowVertex = (el: El, e: React.MouseEvent, branchIdx = 0) => {
-    if (el.type !== 'ARROWS' || !stageRef.current) return
+    if (tool !== 'select' || el.locked || el.type !== 'ARROWS' || !stageRef.current) return
     const r = stageRef.current.getBoundingClientRect()
     const px = (e.clientX - r.left) / scale - el.x
     const py = (e.clientY - r.top) / scale - el.y
@@ -632,33 +809,37 @@ export default function App() {
     const r = stageRef.current.getBoundingClientRect()
     setCursor({ x: Math.round((e.clientX - r.left) / scale), y: Math.round((e.clientY - r.top) / scale) })
   }
-  const startDrag = (e: React.PointerEvent, el: El, kind: 'move' | 'vertex' | 'resize' | 'arc' = 'move', index = -1, branchIdx = 0) => {
-    if (tool !== 'select') return
+  const startDrag = (e: React.PointerEvent, el: El, kind: DragKind = 'move', index = -1, branchIdx = 0) => {
+    if (tool !== 'select' || e.button !== 0 || el.locked || dragRef.current) return
     e.stopPropagation()
-    setSelectedId(el.id)
-    const box = elBox(el)
+    if (kind === 'move' && e.shiftKey) {
+      selectElement(el.id, true)
+      return
+    }
+    const group = kind === 'move' && selection.includes(el) ? selection : [el]
+    if (group.length === 1) setSelectedIds([el.id])
     let branches = el.type === 'ARROWS' ? parseBranches(el.text) : []
-    let nextBranchIdx = branchIdx
-    let nextIndex = index
-    if (kind === 'vertex' && el.type === 'ARROWS' && e.shiftKey) {
+    if (kind === 'vertex' && e.shiftKey) {
       const src = branches[branchIdx]?.[index]
       if (src) {
-        branches = [...branches, [{ x: src.x, y: src.y }, { x: src.x, y: src.y }]]
-        nextBranchIdx = branches.length - 1
-        nextIndex = 1
-        provRef.current = { id: el.id, x: el.x, y: el.y, kind: 'vertex', branches }
-        setProv(provRef.current)
+        branches = [...branches, [src, src]]
+        branchIdx = branches.length - 1
+        index = 1
       }
     }
+    const targets = active.elements.filter(item => !item.hidden && !group.includes(item)).map(boundsOf)
     dragRef.current = {
-      id: el.id, type: el.type, sx: e.clientX, sy: e.clientY, x: el.x, y: el.y, w: el.type === 'IMG' ? el.w : box.w, h: el.type === 'IMG' ? el.h : box.h, size: el.size, curve: el.curve ?? -120,
-      moved: false, kind, branchIdx: nextBranchIdx, index: nextIndex, branches,
+      source: el, pointerId: e.pointerId, pointer: { x: e.clientX, y: e.clientY }, moved: false,
+      kind, branchIdx, index, branches, group, bounds: enclosingBounds(group.map(boundsOf)),
+      targets: [SLIDE_BOUNDS, ...targets],
     }
+    e.currentTarget.setPointerCapture(e.pointerId)
+    stageRef.current?.focus({ preventScroll: true })
   }
 
   const save = async () => {
     try {
-      const body = JSON.stringify({ title: deck.title, settings: deck.settings, slides: payload.slides })
+      const body = JSON.stringify({ title: deck.title, settings: deck.settings, slides: payload.slides.map((slide, i) => ({ ...slide, body: bodyOf(deck.slides[i], true) })) })
       const r = serverId
         ? await fetch(`/api/decks/${serverId}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body })
         : await fetch('/api/decks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
@@ -677,7 +858,9 @@ export default function App() {
     } catch (e) { setMsg(`PDF: ${(e as Error).message}`) }
   }
 
-  const bg = active?.bg || bg0()
+  const bg = active.bg
+  const guides = prov?.guides
+  const percent = Math.round(scale * 100)
 
   return (
     <div className="app">
@@ -700,7 +883,7 @@ export default function App() {
           <h2 className="panel-label">Инструменты</h2>
           <div className="tool-list">
             {TOOLS.map(([id, Icon, label]) => (
-              <button key={id} className="tool" aria-pressed={tool === id} onClick={() => setTool(id)}>
+              <button key={id} className="tool" aria-pressed={tool === id && !view.hand} onClick={() => { view.setHand(false); setTool(id) }}>
                 <Icon /><span>{label}</span>
               </button>
             ))}
@@ -714,15 +897,29 @@ export default function App() {
               <h1>Конструктор</h1>
               <span className="stage-size">1920 × 1080</span>
             </div>
-            <span className="note">
-              {arrowPts.length > 0
-                ? `${tool === 'ARC' ? 'Дуга' : 'Стрелка'} · ${arrowPts.length} т. · ${tool === 'ARROWS' ? 'Shift + клик добавляет точку, ' : ''}клик завершает линию`
-                : tool === 'select' ? 'Нажмите на элемент, чтобы выбрать его' : 'Нажмите на слайд, чтобы добавить элемент'}
-            </span>
+            <div className="canvas-actions" role="group" aria-label="Вид холста">
+              <button className="icon-btn" aria-pressed={snap} aria-label="Привязка" title="Привязка (Alt временно отключает)" onClick={() => setSnap(!snap)}><Magnet /></button>
+              <button className="icon-btn" aria-pressed={view.hand} aria-label="Перемещать холст" title="Перемещать холст (Пробел + перетаскивание)" onClick={() => view.setHand(!view.hand)}><Hand /></button>
+              <button className="chip" onClick={() => view.reset(null)}>Вписать</button>
+              <button className="chip" onClick={() => view.reset(1)}>100%</button>
+              <button className="icon-btn" aria-label="Уменьшить масштаб" title="Уменьшить масштаб" onClick={() => view.adjust(0.8)}><Minus /></button>
+              <output className="stage-size" aria-label="Текущий масштаб">{percent}%</output>
+              <button className="icon-btn" aria-label="Увеличить масштаб" title="Увеличить масштаб" onClick={() => view.adjust(1.25)}><Plus /></button>
+            </div>
+            {arrowPts.length > 0 && (
+              <span className="note draw-hint">
+                {`${tool === 'ARC' ? 'Дуга' : 'Стрелка'} · ${arrowPts.length} т. · ${tool === 'ARROWS' ? 'Shift + клик добавляет точку, ' : ''}клик завершает линию`}
+              </span>
+            )}
           </div>
-          <div className="stage-wrap" ref={wrapRef}>
-            <div className="stage" ref={stageRef} style={{ width: 1920 * scale, height: 1080 * scale }} onClick={onStageClick} onMouseMove={onStageMove}>
-              {html && <iframe className="slide-iframe" title="Предпросмотр слайда" srcDoc={html} sandbox="allow-scripts" style={{ transform: `scale(${scale})` }} />}
+          <div className={`stage-wrap${view.panning ? ' panning' : view.hand || view.space ? ' pan-ready' : ''}`} ref={view.wrapRef}
+            onPointerEnter={view.enter} onPointerLeave={view.leave}
+            onPointerDownCapture={view.start} onPointerMoveCapture={view.move} onPointerUpCapture={view.end}
+            onPointerCancelCapture={view.end} onLostPointerCapture={view.end} onClickCapture={view.click}>
+            <div className="stage" ref={stageRef} tabIndex={0} aria-label="Холст слайда"
+              style={{ width: SLIDE_SIZE.w * scale, height: SLIDE_SIZE.h * scale, left: view.left, top: view.top }}
+              onClick={onStageClick} onMouseMove={onStageMove}>
+              {preview?.slideId === active.id && <iframe key={preview.token} ref={frameRef} className="slide-iframe" title="Предпросмотр слайда" srcDoc={preview.html} sandbox="allow-scripts" style={{ transform: `scale(${scale})` }} />}
               {arrowPts.length > 0 && (() => {
                 const s0 = arrowPts[0]
                 const cPt = cursor || arrowPts[arrowPts.length - 1]
@@ -744,9 +941,12 @@ export default function App() {
                   </svg>
                 )
               })()}
-              {active?.elements.map((el, i) => {
+              {active.elements.map((el, i) => {
+                if (el.hidden || el.locked) return null
                 const p = prov?.id === el.id ? prov : null
-                const origin = p || el
+                const moving = prov?.offset && selection.includes(el) ? prov.offset : null
+                const origin = moving ? { x: el.x + moving.x, y: el.y + moving.y } : p || el
+                const selectedLayer = selectedIds.includes(el.id)
                 if (el.type === 'ARROWS') {
                   const branches = p?.branches || parseBranches(el.text)
                   return (
@@ -757,13 +957,13 @@ export default function App() {
                         const dStr = pathFromPoints(abs)
                         return (
                           <g key={bi}>
-                            {p?.kind === 'vertex' && (
+                            {(p?.kind === 'vertex' || moving || selectedLayer) && (
                               <path d={dStr} stroke="#8B9CFF" strokeWidth="2.5" strokeDasharray="6 6" fill="none" />
                             )}
                             <path d={dStr} stroke="transparent" strokeWidth="14" fill="none"
-                              pointerEvents="stroke"
+                              pointerEvents={tool === 'select' ? 'stroke' : 'none'}
                               onPointerDown={e => startDrag(e, el)}
-                              onDoubleClick={e => { e.stopPropagation(); setSelectedId(el.id); insertArrowVertex(el, e, bi) }}
+                              onDoubleClick={e => { e.stopPropagation(); if (!e.shiftKey && selection.length <= 1) insertArrowVertex(el, e, bi) }}
                               onClick={e => e.stopPropagation()} />
                           </g>
                         )
@@ -779,27 +979,28 @@ export default function App() {
                   return (
                     <svg key={el.id} className="arrow-hit" width="1920" height="1080"
                       style={{ transform: `scale(${scale})`, zIndex: 10 + i }}>
-                      {p?.kind === 'arc' && (
+                      {(p?.kind === 'arc' || moving || selectedLayer) && (
                         <path d={g.d} stroke="#8B9CFF" strokeWidth={el.stroke || 2} strokeDasharray="6 6" fill="none" />
                       )}
                       <path d={g.d} stroke="transparent" strokeWidth="18" fill="none"
-                        pointerEvents="stroke"
+                        pointerEvents={tool === 'select' ? 'stroke' : 'none'}
                         onPointerDown={e => startDrag(e, el)}
                         onClick={e => e.stopPropagation()} />
                     </svg>
                   )
                 }
-                const box = elBox(el)
+                const box = boundsOf(el)
                 const bw = p?.w ?? box.w
                 const bh = p?.h ?? box.h
+                const left = box.x + origin.x - el.x
+                const top = box.y + origin.y - el.y
                 return (
                   <div key={el.id}
-                    className={`el-box${el.type === 'IMG' ? ' img-box' : ''}${selectedId === el.id ? ' selected' : ''}`}
-                    style={{ left: origin.x * scale, top: origin.y * scale, width: Math.max(8, bw * scale), height: Math.max(8, bh * scale), zIndex: 10 + i }}
+                    className={`el-box${el.type === 'IMG' ? ' img-box' : ''}${selectedLayer ? ' selected' : ''}`}
+                    style={{ left: left * scale, top: top * scale, width: Math.max(8, bw * scale), height: Math.max(8, bh * scale), zIndex: 10 + i, pointerEvents: tool === 'select' ? undefined : 'none' }}
                     onPointerDown={e => startDrag(e, el)}
-                    onDoubleClick={e => { e.stopPropagation(); setSelectedId(el.id) }}
                     onClick={e => e.stopPropagation()}>
-                    {selectedId === el.id && (
+                    {selected?.id === el.id && (
                       <>
                         <span className="handle nw" />
                         <span className="handle se" onPointerDown={e => startDrag(e, el, 'resize')} />
@@ -808,7 +1009,7 @@ export default function App() {
                   </div>
                 )
               })}
-              {selected && selected.type === 'ARROWS' && (() => {
+              {tool === 'select' && selected && selected.type === 'ARROWS' && (() => {
                 const p = prov?.id === selected.id ? prov : null
                 const origin = p || selected
                 const branches = p?.branches || parseBranches(selected.text)
@@ -822,7 +1023,7 @@ export default function App() {
                   ))
                 )
               })()}
-              {selected && selected.type === 'ARC' && (() => {
+              {tool === 'select' && selected && selected.type === 'ARC' && (() => {
                 const p = prov?.id === selected.id ? prov : null
                 const g = arcGeom(p?.x ?? selected.x, p?.y ?? selected.y, p?.w ?? selected.w, p?.h ?? selected.h, p?.curve ?? selected.curve ?? -120)
                 return [
@@ -837,6 +1038,8 @@ export default function App() {
                     onClick={e => e.stopPropagation()} />
                 ))
               })()}
+              {guides?.x != null && <span className="snap-guide vertical" style={{ left: guides.x * scale }} />}
+              {guides?.y != null && <span className="snap-guide horizontal" style={{ top: guides.y * scale }} />}
             </div>
           </div>
           <section className="slide-panel" aria-label="Слайды">
@@ -857,8 +1060,25 @@ export default function App() {
                   <span className="slide-title">{s.title || 'Без названия'}</span>
                 </button>
               ))}
-              <button className="slide-tab add-slide" onClick={() => insertSlide(newSlide(deck.slides.length + 1), deck.slides.length)}><Plus /> Новый слайд</button>
+              <button className="slide-tab add-slide" onClick={() => templateRef.current?.showModal()}><Plus /> Новый слайд</button>
             </div>
+            <dialog ref={templateRef} className="template-dialog" aria-labelledby="template-heading">
+              <div className="template-heading">
+                <h2 id="template-heading">Новый слайд</h2>
+                <form method="dialog"><button className="chip">Отмена</button></form>
+              </div>
+              <div className="template-grid">
+                {SLIDE_TEMPLATES.map(([id, label]) => (
+                  <button key={id} className="template-option chip" onClick={() => {
+                    insertSlide(templateSlide(deck.slides.length + 1, id), deck.slides.length)
+                    templateRef.current?.close()
+                  }}>
+                    <span className={`template-preview template-${id}`} aria-hidden="true"><i /><i /><i /><i /><i /><i /></span>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </dialog>
           </section>
         </main>
 
@@ -873,27 +1093,60 @@ export default function App() {
                   const name = el.type === 'IMG' ? el.text.split('/').pop()
                     : el.type === 'ARC' || el.type === 'ARROWS' ? '' : el.text.trim()
                   return (
-                    <li key={el.id}>
-                      <button className="layer-row" aria-pressed={selectedId === el.id}
-                        onClick={() => { setTool('select'); setSelectedId(el.id); setArrowPts([]); setCursor(null) }}>
+                    <li key={el.id} className="layer-item">
+                      <button className="layer-row" aria-pressed={selectedIds.includes(el.id)}
+                        disabled={el.hidden || el.locked}
+                        onClick={event => {
+                          setTool('select'); selectElement(el.id, event.shiftKey); setArrowPts([]); setCursor(null)
+                        }}>
                         <span className="layer-name">{name || type}</span>
                         {name && <span className="layer-type">{type}</span>}
+                      </button>
+                      <button className="icon-btn" aria-label={`Скрыть слой «${name || type}»`} aria-pressed={!!el.hidden}
+                        title={el.hidden ? 'Показать слой' : 'Скрыть слой'} onClick={() => updateLayers(el, 'hidden')}>
+                        {el.hidden ? <EyeOff /> : <Eye />}
+                      </button>
+                      <button className="icon-btn" aria-label={`Заблокировать слой «${name || type}»`} aria-pressed={!!el.locked}
+                        title={el.locked ? 'Разблокировать слой' : 'Заблокировать слой'} onClick={() => updateLayers(el, 'locked')}>
+                        {el.locked ? <Lock /> : <Unlock />}
                       </button>
                     </li>
                   )
                 })}
               </ol>
             ) : <p className="note layer-empty">На слайде пока нет элементов</p>}
-            {selected && (
+            {selection.length > 0 && (
               <div className="layer-actions slide-actions" role="group" aria-label="Действия со слоем">
+                {selected && <>
                 <button className="icon-btn" onClick={() => moveElLayer(selected.id, 'up')} disabled={selectedIndex === active.elements.length - 1} title="Поднять слой" aria-label="Поднять слой"><ArrowUp /></button>
                 <button className="icon-btn" onClick={() => moveElLayer(selected.id, 'down')} disabled={selectedIndex === 0} title="Опустить слой" aria-label="Опустить слой"><ArrowDown /></button>
+                </>}
                 <button className="icon-btn" onClick={duplicateSelected} title="Дублировать элемент" aria-label="Дублировать элемент"><Copy /></button>
                 <button className="icon-btn" onClick={removeSelected} title="Удалить элемент" aria-label="Удалить элемент"><Trash2 /></button>
               </div>
             )}
           </details>
-          {selected ? (
+          {selection.length > 1 ? (
+            <section className="section">
+              <h3>Выбрано элементов: {selection.length}</h3>
+              <div className="chips" role="group" aria-label="Выравнивание по горизонтали">
+                <button className="chip" onClick={() => arrangeSelection('x', 0)}>По левому краю</button>
+                <button className="chip" onClick={() => arrangeSelection('x', 1)}>По центру X</button>
+                <button className="chip" onClick={() => arrangeSelection('x', 2)}>По правому краю</button>
+              </div>
+              <div className="chips" role="group" aria-label="Выравнивание по вертикали">
+                <button className="chip" onClick={() => arrangeSelection('y', 0)}>По верхнему краю</button>
+                <button className="chip" onClick={() => arrangeSelection('y', 1)}>По центру Y</button>
+                <button className="chip" onClick={() => arrangeSelection('y', 2)}>По нижнему краю</button>
+              </div>
+              {selection.length >= 3 && (
+                <div className="chips" role="group" aria-label="Равные интервалы">
+                  <button className="chip" onClick={() => arrangeSelection('x', 'gap')}>Равный интервал X</button>
+                  <button className="chip" onClick={() => arrangeSelection('y', 'gap')}>Равный интервал Y</button>
+                </div>
+              )}
+            </section>
+          ) : selected ? (
             <div className="section">
               <h3>Элемент · {selected.type}</h3>
               {selected.type === 'ARROWS' ? (
