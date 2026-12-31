@@ -12,7 +12,7 @@ import type { AssetItem, ImageSize } from './assetCatalog'
 
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChartColumn, ChevronDown, Circle, Copy, Download, Hash, Image,
-  Eye, EyeOff, GripVertical, Hand, Layers2, LibraryBig, Lock, Magnet, Minus, MousePointer2, Plus, RectangleHorizontal, Redo2, Save, Slash, Spline,
+  Eye, EyeOff, FileText, GripVertical, Hand, Layers2, LibraryBig, Lock, Magnet, Minus, MousePointer2, Plus, RectangleHorizontal, Redo2, Save, Slash, Spline,
   Scan, Square, Table2, Trash2, TrendingUp, Type, Undo2, Unlock,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -391,6 +391,7 @@ const TOOL_GROUPS: [string, [Tool, LucideIcon, string][]][] = [
     ['CHART', ChartColumn, 'Диаграмма'], ['TABLE', Table2, 'Таблица'], ['KPI', TrendingUp, 'KPI-карточка'],
   ]],
 ]
+const TOOL_ICONS = new Map(TOOL_GROUPS.flatMap(([, tools]) => tools.map(([type, icon]) => [type, icon] as const)))
 const ELEMENT_LABELS = {
   P: 'Плашка', T: 'Текст', IMG: 'Картинка', ARROWS: 'Стрелка', ARC: 'Дуга', N: 'Номер',
   CHART: 'Диаграмма', TABLE: 'Таблица', RECT: 'Прямоугольник', ELLIPSE: 'Эллипс', LINE: 'Линия', KPI: 'KPI-карточка',
@@ -409,6 +410,12 @@ function isCanvasText(type: Tool) {
 const ARROW_STEP: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
 }
+const SLIDE_BACKGROUNDS: { title: string; theme: Slide['theme']; sec: string; color: string }[] = [
+  { title: 'Тёмная', theme: 'night', sec: '', color: '#07080d' },
+  { title: 'Светлая', theme: 'paper', sec: '', color: '#f4f5f1' },
+  { title: 'Синий', theme: 'night', sec: 'blue', color: '#0f1440' },
+  { title: 'Зелёный', theme: 'night', sec: 'green', color: '#09211a' },
+]
 const PALETTE: [string, string, string][] = [
   ['Синий', '#8B9CFF', '#4B55D6'],
   ['Зелёный', '#7FE0B5', '#1E8E5A'],
@@ -1120,8 +1127,11 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="brand-mark">XI</span> Studio</div>
-        <input className="title-input" aria-label="Название презентации" value={deck.title} onChange={e => commit({ ...deck, title: e.target.value })} />
+        <div className="brand"><span className="brand-mark">XI</span><span>Studio</span></div>
+        <div className="document-title">
+          <FileText aria-hidden="true" />
+          <input className="title-input" aria-label="Название презентации" value={deck.title} onChange={e => commit({ ...deck, title: e.target.value })} />
+        </div>
         <div className="history" role="group" aria-label="История правок">
           <button className="icon-btn" onClick={undo} disabled={!past.length} aria-label="Отменить" title="Отменить"><Undo2 /></button>
           <button className="icon-btn" onClick={redo} disabled={!future.length} aria-label="Повторить" title="Повторить"><Redo2 /></button>
@@ -1141,14 +1151,14 @@ export default function App() {
               <LibraryBig /> <span>Ассеты</span>
             </button>
             <button type="button" className="tool" title="Выбрать (V)" aria-keyshortcuts="V" aria-pressed={tool === 'select' && !view.hand} onClick={() => chooseTool('select')}>
-              <MousePointer2 /><span>Выбрать</span>
+              <MousePointer2 /><span>Выбрать</span><kbd aria-hidden="true">V</kbd>
             </button>
             {TOOL_GROUPS.map(([name, tools]) => (
               <div key={name} className="tool-group" role="group" aria-label={name}>
                 <h3>{name}</h3>
                 {tools.map(([id, Icon, label]) => (
                   <button type="button" key={id} className="tool" title={SHORTCUT_LABELS[id] ? `${label} (${SHORTCUT_LABELS[id]})` : label} aria-keyshortcuts={SHORTCUT_LABELS[id]} aria-pressed={tool === id && !view.hand} onClick={() => chooseTool(id)}>
-                    <Icon /><span>{label}</span>
+                    <Icon /><span>{label}</span>{SHORTCUT_LABELS[id] && <kbd aria-hidden="true">{SHORTCUT_LABELS[id]}</kbd>}
                   </button>
                 ))}
               </div>
@@ -1160,18 +1170,24 @@ export default function App() {
         <main className="stage-col">
           <div className="stage-info">
             <div className="stage-caption">
-              <h1>Конструктор</h1>
+              <h1 title={active.title || undefined}>{active.title || 'Без названия'}</h1>
               <span className="stage-size">1920 × 1080</span>
             </div>
             <div className="canvas-actions" role="group" aria-label="Вид холста">
-              <button className="icon-btn" aria-pressed={snap} aria-label="Привязка" title="Привязка (Alt временно отключает)" onClick={() => setSnap(!snap)}><Magnet /></button>
-              <button className="icon-btn" aria-pressed={view.hand} aria-label="Перемещать холст" title="Перемещать холст (H или пробел + перетаскивание)" aria-keyshortcuts="H" onClick={() => view.setHand(!view.hand)}><Hand /></button>
-              <button className="chip" title="Вписать слайд (Shift + 1)" aria-keyshortcuts="Shift+1" onClick={() => view.reset(null)}>Вписать</button>
-              <button className="icon-btn" disabled={!selection.length} title="Приблизить выделение (Shift + 2)" aria-label="Приблизить выделение" aria-keyshortcuts="Shift+2" onClick={zoomSelection}><Scan /></button>
-              <button className="chip" onClick={() => view.reset(1)}>100%</button>
-              <button className="icon-btn" aria-label="Уменьшить масштаб" title="Уменьшить масштаб" onClick={() => view.adjust(0.8)}><Minus /></button>
-              <output className="stage-size" aria-label="Текущий масштаб">{percent}%</output>
-              <button className="icon-btn" aria-label="Увеличить масштаб" title="Увеличить масштаб" onClick={() => view.adjust(1.25)}><Plus /></button>
+              <div className="canvas-cluster">
+                <button className="icon-btn" aria-pressed={snap} aria-label="Привязка" title="Привязка (Alt временно отключает)" onClick={() => setSnap(!snap)}><Magnet /></button>
+                <button className="icon-btn" aria-pressed={view.hand} aria-label="Перемещать холст" title="Перемещать холст (H или пробел + перетаскивание)" aria-keyshortcuts="H" onClick={() => view.setHand(!view.hand)}><Hand /></button>
+              </div>
+              <div className="canvas-cluster">
+                <button className="chip" title="Вписать слайд (Shift + 1)" aria-keyshortcuts="Shift+1" onClick={() => view.reset(null)}>Вписать</button>
+                <button className="icon-btn" disabled={!selection.length} title="Приблизить выделение (Shift + 2)" aria-label="Приблизить выделение" aria-keyshortcuts="Shift+2" onClick={zoomSelection}><Scan /></button>
+                <button className="chip" onClick={() => view.reset(1)}>100%</button>
+              </div>
+              <div className="canvas-cluster">
+                <button className="icon-btn" aria-label="Уменьшить масштаб" title="Уменьшить масштаб" onClick={() => view.adjust(0.8)}><Minus /></button>
+                <output className="stage-size" aria-label="Текущий масштаб">{percent}%</output>
+                <button className="icon-btn" aria-label="Увеличить масштаб" title="Увеличить масштаб" onClick={() => view.adjust(1.25)}><Plus /></button>
+              </div>
             </div>
             {arrowPts.length > 0 && (
               <span className="note draw-hint">
@@ -1366,7 +1382,7 @@ export default function App() {
             </div>
             <div className="slides">
               {deck.slides.map((s, i) => (
-                <button key={s.id} className="slide-tab" aria-current={s.id === active.id ? 'true' : undefined}
+                <button key={s.id} className="slide-tab" title={s.title || undefined} aria-current={s.id === active.id ? 'true' : undefined}
                   onClick={() => selectSlide(s.id)}>
                   <span className="slide-number">{String(i + 1).padStart(2, '0')}</span>
                   <span className="slide-title">{s.title || 'Без названия'}</span>
@@ -1406,6 +1422,7 @@ export default function App() {
               }}>
                 {[...active.elements].reverse().map(el => {
                   const type = ELEMENT_LABELS[el.type]
+                  const LayerIcon = TOOL_ICONS.get(el.type) ?? Square
                   const name = el.type === 'IMG' ? el.text.split('/').pop()
                     : isSegment(el.type) || el.type === 'ARROWS' ? '' : el.text.trim()
                   return (
@@ -1424,6 +1441,7 @@ export default function App() {
                         onClick={event => {
                           setTool('select'); selectElement(el.id, event.shiftKey); setArrowPts([]); setCursor(null)
                         }}>
+                        <LayerIcon className="layer-kind" aria-hidden="true" />
                         <span className="layer-name">{name || type}</span>
                         {name && name !== type && <span className="layer-type">{type}</span>}
                       </button>
@@ -1754,8 +1772,8 @@ export default function App() {
             <>
             <div className="section">
               <h3>Слайд</h3>
-              <div className="field"><label>Заголовок</label><input value={active?.title || ''} onChange={e => patchSlide({ title: e.target.value })} /></div>
-              <div className="field"><label>Подзаголовок</label><input value={active?.sub || ''} onChange={e => patchSlide({ sub: e.target.value })} /></div>
+              <div className="field"><label htmlFor="slide-title">Заголовок</label><input id="slide-title" value={active?.title || ''} onChange={e => patchSlide({ title: e.target.value })} /></div>
+              <div className="field"><label htmlFor="slide-subtitle">Подзаголовок</label><input id="slide-subtitle" value={active?.sub || ''} onChange={e => patchSlide({ sub: e.target.value })} /></div>
               {active?.gb !== undefined ? (
                 <div className="field">
                   <label>Вывод GB</label>
@@ -1768,21 +1786,16 @@ export default function App() {
                 </div>
               )}
               <div className="field"><label>Фон</label><input aria-label="Цвет фона" readOnly value={bgHex} /><span className="swatch" style={{ backgroundColor: bgHex }} /></div>
-              <div className="chips">
-                <button className={`chip${!active?.sec && baseTheme === 'night' ? ' active' : ''}`}
-                  style={{ borderLeft: '4px solid #07080D' }}
-                  onClick={() => patchSlide({ theme: 'night', sec: '' })}>Тёмная</button>
-                <button className={`chip${!active?.sec && baseTheme === 'paper' ? ' active' : ''}`}
-                  style={{ borderLeft: '4px solid #F4F5F1' }}
-                  onClick={() => patchSlide({ theme: 'paper', sec: '' })}>Светлая</button>
-              </div>
-              <div className="chips" style={{ marginTop: 6 }}>
-                <button className={`chip${baseTheme === 'night' && active?.sec === 'blue' ? ' active' : ''}`}
-                  style={{ borderLeft: '4px solid #0F1440', background: 'rgba(15,20,64,.55)' }}
-                  onClick={() => patchSlide({ theme: 'night', sec: 'blue' })}>Синий</button>
-                <button className={`chip${baseTheme === 'night' && active?.sec === 'green' ? ' active' : ''}`}
-                  style={{ borderLeft: '4px solid #09211A', background: 'rgba(9,33,26,.55)' }}
-                  onClick={() => patchSlide({ theme: 'night', sec: 'green' })}>Зелёный</button>
+              <div className="theme-options" role="group" aria-label="Цветовая тема слайда">
+                {SLIDE_BACKGROUNDS.map(({ title, theme, sec, color }) => {
+                  const pressed = baseTheme === theme && (active?.sec || '') === sec
+                  return (
+                    <button key={title} className={`chip theme-option${pressed ? ' active' : ''}`}
+                      aria-pressed={pressed} onClick={() => patchSlide({ theme, sec })}>
+                      <span style={{ backgroundColor: color }} aria-hidden="true" />{title}
+                    </button>
+                  )
+                })}
               </div>
               <div className="field"><label>Акцент</label><input type="color" value={deck.settings.accent} onChange={e => commit({ ...deck, settings: { ...deck.settings, accent: e.target.value } })} /></div>
               <div className="chips" style={{ marginTop: 6 }}>
@@ -1792,7 +1805,6 @@ export default function App() {
                     onClick={() => commit({ ...deck, settings: { ...deck.settings, accent: a, accent_d: d } })}>{label}</button>
                 ))}
               </div>
-              <div className="note">Размер задаёт новые плашки и текст. Цвета — как в оригинальной XI-колоде.</div>
             </div>
 
             <div className="section">
@@ -1814,7 +1826,6 @@ export default function App() {
                   <option value="accent">акцент</option><option value="fg">основной</option>
                 </select>
               </div>
-              <div className="note">Все эффекты детерминированы: seed + параметры дают одинаковый результат в превью и PDF.</div>
             </div>
             </>
           )}
