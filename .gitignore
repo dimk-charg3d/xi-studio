@@ -13,3 +13,5 @@ backend/static/variants/
 .variant-shards-10k/
 backend/data/
 frontend/node_modules/
+
+.cache/

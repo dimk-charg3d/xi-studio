@@ -19,6 +19,7 @@ from typing import Any
 
 ENGINE_ENV = "COOL_PREZA_ENGINE"
 DEFAULT_ENGINE = os.path.expanduser("~/.claude/skills/cool-preza/engine")
+BUNDLED_ENGINE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "engine"))
 FALLBACK_ENGINE = "/home/dmitrij/.claude/skills/xi-deck"
 SEC_NAMES = ("blue", "green", "navy", "mint", "forest")
 
@@ -27,7 +28,7 @@ log = logging.getLogger("xi_studio.xi_engine")
 
 def engine_dir() -> str:
     """Каталог движка, выбранный через env (проверяется на импорте)."""
-    return os.environ.get(ENGINE_ENV) or DEFAULT_ENGINE
+    return os.environ.get(ENGINE_ENV) or (DEFAULT_ENGINE if os.path.isfile(os.path.join(DEFAULT_ENGINE, "xi.py")) else BUNDLED_ENGINE)
 
 
 def load_engine_module(
