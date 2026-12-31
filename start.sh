@@ -6,10 +6,7 @@ export PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/playwright"
 command -v python3 >/dev/null || { echo 'Install Python 3.'; exit 1; }
 command -v npm >/dev/null || { echo 'Install Node.js LTS.'; exit 1; }
 if [ ! -x .venv/bin/python ]; then python3 -m venv .venv; fi
-.venv/bin/python -m pip install -r backend/requirements.txt
-npm --prefix frontend ci
-npm --prefix frontend run build
-npm --prefix frontend exec -- playwright install chromium
+.venv/bin/python scripts/setup.py
 echo 'XI Studio: http://127.0.0.1:8000'
 (cd backend && ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000) &
 server_pid=$!

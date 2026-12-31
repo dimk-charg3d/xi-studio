@@ -12,7 +12,7 @@ import type { AssetItem, ImageSize } from './assetCatalog'
 
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChartColumn, ChevronDown, Circle, Copy, Download, Hash, Image,
-  Eye, EyeOff, FileText, GripVertical, Hand, Layers2, LibraryBig, Lock, Magnet, Minus, MousePointer2, Plus, RectangleHorizontal, Redo2, Save, Slash, Spline,
+  Eye, EyeOff, FileDown, FileUp, FileText, GripVertical, Hand, Layers2, LibraryBig, Lock, Magnet, Minus, MousePointer2, Plus, RectangleHorizontal, Redo2, Save, Slash, Spline,
   Scan, Square, Table2, Trash2, TrendingUp, Type, Undo2, Unlock,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -130,6 +130,41 @@ function templateSlide(n: number, template: SlideTemplate): Slide {
 
 function defaultDeck(): Deck {
   return { title: 'Новая колода', settings: { ...DEFAULT_SETTINGS }, slides: [newSlide(1)] }
+}
+
+function parseProject(raw: string): Deck {
+  const parsed: unknown = JSON.parse(raw)
+  const value = parsed as { format?: string; version?: number; deck?: Deck }
+  if (!value || value.format !== 'xi-studio-project' || value.version !== 1 || !value.deck ||
+    typeof value.deck.title !== 'string' || !Array.isArray(value.deck.slides) || !value.deck.slides.length) {
+    throw new Error('Файл проекта XI Studio не распознан')
+  }
+  const validTypes = new Set(['P', 'T', 'IMG', 'ARROWS', 'ARC', 'N', 'CHART', 'TABLE', 'RECT', 'ELLIPSE', 'LINE', 'KPI'])
+  const ids = new Set<string>()
+  for (const slide of value.deck.slides) {
+    if (!slide || typeof slide.id !== 'string' || !slide.id || ids.has(slide.id) ||
+      typeof slide.title !== 'string' || !['night', 'paper'].includes(slide.theme) || !Array.isArray(slide.elements)) {
+      throw new Error('Некорректный слайд в файле проекта')
+    }
+    ids.add(slide.id)
+    const elements = new Set<string>()
+    for (const el of slide.elements) {
+      if (!el || typeof el.id !== 'string' || !el.id || elements.has(el.id) || !validTypes.has(el.type) ||
+        typeof el.text !== 'string' || ![el.x, el.y, el.w, el.h, el.size].every(Number.isFinite)) {
+        throw new Error('Некорректный элемент в файле проекта')
+      }
+      if ((el.type === 'CHART' || el.type === 'TABLE') && el.data &&
+        (el.data.type !== (el.type === 'CHART' ? 'chart' : 'table') ||
+        (el.data.type === 'chart' && (typeof el.data.seriesSource !== 'string' || typeof el.data.depthSource !== 'string')) ||
+        (el.data.type === 'table' && typeof el.data.source !== 'string'))) {
+        throw new Error('Некорректные данные диаграммы или таблицы')
+      }
+      elements.add(el.id)
+    }
+    slide.bg = { ...bg0(), ...slide.bg }
+  }
+  value.deck.settings = { ...DEFAULT_SETTINGS, ...value.deck.settings }
+  return value.deck
 }
 
 function loadDeck(): Deck {
@@ -1108,6 +1143,34 @@ export default function App() {
       setMsg('Сохранено')
     } catch (e) { setMsg(`Ошибка сохранения: ${(e as Error).message}`) }
   }
+  const downloadProject = () => {
+    const blob = new Blob([JSON.stringify({ format: 'xi-studio-project', version: 1, deck }, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'xi-studio-project.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    const customImages = deck.slides.some(slide => slide.elements.some(el => el.type === 'IMG' && !el.text.startsWith('assets/xi/')))
+    setMsg(customImages ? 'Проект скачан. Свои изображения нужно перенести отдельно.' : 'Проект скачан')
+  }
+
+  const openProject = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      if (file.size > 10 * 1024 * 1024) throw new Error('Файл больше 10 МБ')
+      const restored = parseProject(await file.text())
+      commit(restored)
+      selectSlide(restored.slides[0].id)
+      setServerId(null)
+      setMsg('Проект открыт')
+    } catch (error) {
+      setMsg(`Не удалось открыть проект: ${(error as Error).message}`)
+    }
+  }
+
   const exportPdf = async () => {
     try {
       const r = await fetch('/api/export/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
@@ -1138,6 +1201,8 @@ export default function App() {
         </div>
         <span className="status note" role="status">{msg}</span>
         <div className="topbar-actions">
+          <label className="btn project-open" title="Открыть файл проекта"><FileUp /> Открыть<input type="file" accept=".json,application/json" onChange={openProject} hidden /></label>
+          <button className="btn" title="Скачать редактируемый проект" onClick={downloadProject}><FileDown /> Проект</button>
           <button className="btn" onClick={save}><Save /> Сохранить</button>
           <button className="btn primary" onClick={exportPdf}><Download /> Экспорт PDF</button>
         </div>

@@ -517,3 +517,6 @@ svg { flex-shrink: 0; }
 .theme-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
 .theme-option { display: flex; align-items: center; gap: 7px; min-height: 27px; text-align: left; }
 .theme-option span { flex: none; width: 13px; height: 13px; border: 1px solid var(--line-strong); }
+
+.project-open { cursor: pointer; }
+.project-open:focus-within { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
