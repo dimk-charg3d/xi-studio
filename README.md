@@ -1,32 +1,22 @@
 # XI Studio
 
-Локальная студия для создания питч-презентаций в стиле **XI / blueprint** (LineOps / `xi-deck`).
-
-## Инструменты
-
-- **Photo Lab** — 7 фильтров (`stipple`, `two_tone_stipple`, `ascii_art`, `grain`, `bayer_dither`, `halftone`, `edge_blueprint`), пакетный прогон `ALL 7` для сравнения в сетке, настройка плотности/масштаба/порога/feather/цветов и экспорт PNG + сниппета `{IMG(...)}`.
-- **Slide Studio** — редактор слайдов 1920×1080 на базе `xi-deck` Python DSL, 6 тем (`night`, `paper`, `tint`, `deep`, `sec-blue`, `sec-green`), библиотека архетипов и примитивов, интерактивный пикер координат `(x, y)` по клику на превью, экспорт в PDF через Playwright (`shoot.mjs`).
-- **Glyph Editor** — векторный редактор иконок на сетке 100×100 с живым превью (`32px`, `64px`, `100px`) и генерацией `GLYPH("M ...")`.
+Локальный редактор презентаций с библиотекой ассетов, диаграммами и экспортом PDF.
 
 ## Запуск
 
-```bash
-./start.sh
-```
+Установите Python 3 с поддержкой venv и Node.js LTS. При первом запуске нужны интернет и доступ к установке Python-пакетов, npm-пакетов и Chromium.
 
-Либо раздельно:
+- Windows — дважды нажмите start.cmd.
+- Linux — запустите ./start.sh в терминале или откройте файл как исполняемый.
 
-```bash
-# Backend (http://127.0.0.1:8000)
-cd backend && uvicorn app.main:app --reload --port 8000
+Скрипт подготовит окружение, соберёт приложение и откроет его по адресу http://127.0.0.1:8000. Оставьте окно запуска открытым. Чтобы завершить работу, нажмите Ctrl+C.
 
-# Frontend (http://127.0.0.1:5173)
-cd frontend && npm run dev
-```
+Для PDF на Linux могут потребоваться системные библиотеки Chromium. Команда npx playwright install-deps chromium в папке frontend устанавливает необходимые зависимости при наличии прав администратора.
 
-## Тесты
+## Разработка
 
-```bash
-pytest backend/tests/
-cd frontend && npm run build
-```
+Backend: cd backend и ../.venv/bin/python -m uvicorn app.main:app --reload --port 8000
+
+Frontend: cd frontend и npm run dev
+
+Проверка сборки: npm --prefix frontend run build. Тесты: .venv/bin/python -m pytest backend/tests.

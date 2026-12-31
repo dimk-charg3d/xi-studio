@@ -709,3 +709,9 @@ def art_from_url(req: ArtFromUrlRequest):
         "source": fetched.source,
         "license": license_note,
     }
+
+
+# Serve the built editor through the same local origin as the API.
+FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist"))
+if os.path.isdir(FRONTEND_DIR):
+    app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
